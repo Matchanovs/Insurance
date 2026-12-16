@@ -1,0 +1,103 @@
+"""Build the reply that tells the claimant what was received and what is missing.
+
+Language is set with REPLY_LANGUAGE: ``uz``, ``ru``, ``en`` or ``uz+ru``
+(both, Uzbek first).
+"""
+from __future__ import annotations
+
+from .checker import CheckResult
+from .products import Product
+
+PROBLEMS = {
+    "empty": {"uz": "fayl bo'sh", "ru": "файл пустой", "en": "the file is empty"},
+    "unreadable": {"uz": "faylni ochib bo'lmadi", "ru": "файл не открывается", "en": "the file could not be opened"},
+    "password_protected": {"uz": "fayl parol bilan himoyalangan", "ru": "файл защищён паролем", "en": "the file is password protected"},
+    "unsupported_type": {"uz": "bu fayl turi qabul qilinmaydi (PDF, JPG yoki PNG yuboring)", "ru": "этот тип файла не принимается (пришлите PDF, JPG или PNG)", "en": "this file type is not accepted (send PDF, JPG or PNG)"},
+    "low_resolution": {"uz": "rasm juda kichik yoki xira, aniqroq suratga oling", "ru": "изображение слишком маленькое или нечёткое, сфотографируйте чётче", "en": "the image is too small or blurry, please take a clearer photo"},
+    "too_large": {"uz": "fayl juda katta", "ru": "файл слишком большой", "en": "the file is too large"},
+}
+
+T = {
+    "greeting": {"uz": "Assalomu alaykum!", "ru": "Здравствуйте!", "en": "Hello,"},
+    "ref": {"uz": "Murojaat raqami: {ref} ({product}).", "ru": "Номер обращения: {ref} ({product}).", "en": "Claim reference: {ref} ({product})."},
+    "received": {"uz": "Qabul qilingan hujjatlar:", "ru": "Получены документы:", "en": "Documents received:"},
+    "missing": {"uz": "Yetishmayotgan hujjatlar, iltimos, yuboring:", "ru": "Не хватает документов, пожалуйста, пришлите:", "en": "Missing documents, please send:"},
+    "maybe": {"uz": "Agar tegishli bo'lsa, quyidagilar ham kerak:", "ru": "Если применимо, также нужны:", "en": "If it applies to you, we also need:"},
+    "if_yes": {"uz": "agar \"{q}\" savoliga javob \"ha\" bo'lsa", "ru": "если на вопрос «{q}» ответ «да»", "en": "if the answer to \"{q}\" is yes"},
+    "problems": {"uz": "Quyidagi fayllarni qayta yuboring:", "ru": "Пожалуйста, пришлите заново:", "en": "Please send these files again:"},
+    "unrecognised": {"uz": "Bu fayllarni aniqlay olmadik, mutaxassisimiz ko'rib chiqadi:", "ru": "Эти файлы не удалось распознать, их проверит специалист:", "en": "We could not recognise these files; a specialist will review them:"},
+    "complete": {"uz": "Barcha kerakli hujjatlar qabul qilindi. Murojaatingiz ko'rib chiqishga yuborildi.", "ru": "Все необходимые документы получены. Обращение передано на рассмотрение.", "en": "All required documents are received. Your claim has been passed for review."},
+    "how_to_send_email": {"uz": "Hujjatlarni shu xatga javob qilib yuboring, mavzudagi {ref} raqamini o'chirmang.", "ru": "Пришлите документы ответом на это письмо, не удаляя номер {ref} из темы.", "en": "Reply to this email with the documents and keep {ref} in the subject."},
+    "how_to_send_tg": {"uz": "Hujjatlarni shu yerga yuboring, so'ng \"Tekshirish\" tugmasini bosing.", "ru": "Отправьте документы сюда, затем нажмите «Проверить».", "en": "Send the documents here, then press \"Check\"."},
+    "which_product": {"uz": "Qaysi sug'urta turi bo'yicha murojaat qilyapsiz? Javobingizda yozing: {options}.", "ru": "По какому виду страхования обращение? Укажите в ответе: {options}.", "en": "Which insurance is this claim for? Please write in your reply: {options}."},
+    "auto": {"uz": "Bu xabar avtomatik yuborildi.", "ru": "Это сообщение отправлено автоматически.", "en": "This message was sent automatically."},
+}
+
+
+def langs_for(setting: str) -> list[str]:
+    out = [l for l in (setting or "uz+ru").replace(",", "+").split("+") if l in ("uz", "ru", "en")]
+    return out or ["uz", "ru"]
+
+
+def t(key: str, lang: str, **kw) -> str:
+    return T[key][lang].format(**kw)
+
+
+def problem_text(code: str, lang: str) -> str:
+    return PROBLEMS.get(code, {}).get(lang, code)
+
+
+def _one_language(lang: str, ref: str, product: Product, result: CheckResult, channel: str) -> str:
+    lines = [t("greeting", lang), t("ref", lang, ref=ref, product=product.name(lang)), ""]
+    if result.received:
+        lines.append(t("received", lang))
+        lines += [f"✓ {d.name(lang)}" for d in result.received]
+        lines.append("")
+    if result.complete and not result.unrecognised:
+        lines.append(t("complete", lang))
+    else:
+        if result.missing:
+            lines.append(t("missing", lang))
+            lines += [f"• {d.name(lang)}" for d in result.missing]
+            lines.append("")
+        if result.maybe_missing:
+            lines.append(t("maybe", lang))
+            for d, q in result.maybe_missing:
+                lines.append(f"• {d.name(lang)} ({t('if_yes', lang, q=product.question(q, lang))})")
+            lines.append("")
+        bad = [f for f in result.problem_files if f.problems]
+        if bad:
+            lines.append(t("problems", lang))
+            for f in bad:
+                reasons = ", ".join(problem_text(p, lang) for p in f.problems)
+                lines.append(f"• {f.filename}: {reasons}")
+            lines.append("")
+        if result.unrecognised:
+            lines.append(t("unrecognised", lang))
+            lines += [f"• {f.filename}" for f in result.unrecognised]
+            lines.append("")
+        if result.complete:
+            lines.append(t("complete", lang))
+        else:
+            lines.append(t("how_to_send_email" if channel == "email" else "how_to_send_tg", lang, ref=ref))
+    note = product.notes.get(lang)
+    if note:
+        lines += ["", note]
+    return "\n".join(lines).strip()
+
+
+def build_reply(ref: str, product: Product, result: CheckResult, language: str, channel: str) -> str:
+    parts = [_one_language(l, ref, product, result, channel) for l in langs_for(language)]
+    body = "\n\n— — —\n\n".join(parts)
+    if channel == "email":
+        body += "\n\n" + " / ".join(t("auto", l) for l in langs_for(language))
+    return body
+
+
+def build_product_question(ref: str, products: dict[str, Product], language: str) -> str:
+    parts = []
+    for lang in langs_for(language):
+        options = " / ".join(f"\"{p.name(lang)}\"" for p in products.values())
+        parts.append("\n".join([t("greeting", lang), t("ref", lang, ref=ref, product="?"), "", t("which_product", lang, options=options)]))
+    body = "\n\n— — —\n\n".join(parts)
+    return body + "\n\n" + " / ".join(t("auto", l) for l in langs_for(language))

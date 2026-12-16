@@ -1,0 +1,118 @@
+# Xalqaro tibbiy sug'urta (international / travel medical insurance, ВЗР)
+# DRAFT checklist: based on the public travel insurance rules of an Uzbek
+# insurer (claim documents, section 12.6.1). Replace it with your company's list.
+id: international
+names:
+  uz: Xalqaro tibbiy sug'urta
+  ru: Страхование выезжающих за рубеж (ВЗР)
+  en: International medical insurance
+detect_keywords:
+  - xalqaro
+  - sayohat
+  - chet el
+  - международ
+  - за рубеж
+  - выезжающ
+  - взр
+  - travel
+  - international
+  - abroad
+
+questions:
+  medicines:
+    uz: Dori-darmon sotib oldingizmi?
+    ru: Вы покупали лекарства?
+    en: Did you buy medicines?
+  driving_accident:
+    uz: Hodisa transport vositasini boshqarayotganda yuz berdimi?
+    ru: Случай произошёл, когда вы управляли транспортным средством?
+    en: Did it happen while you were driving a vehicle?
+
+# Extra lines added to every reply for this product.
+notes:
+  uz: Rus yoki ingliz tilida bo'lmagan hujjatlar uchun kompaniya tasdiqlangan tarjima so'rashi mumkin.
+  ru: Для документов не на русском или английском языке компания может запросить заверенный перевод.
+  en: For documents not in Russian or English, the company may ask for a certified translation.
+
+documents:
+  - id: application
+    required: true
+    names:
+      uz: Sug'urta to'lovi to'g'risida ariza
+      ru: Заявление на страховую выплату
+      en: Claim application form
+    keywords: [ariza, zayavlenie, заявление, application, claim form, to'lovi to'g'risida, на страховую выплату]
+
+  - id: policy
+    required: true
+    names:
+      uz: Sug'urta polisi
+      ru: Страховой полис
+      en: Insurance policy
+    keywords: [polis, polisi, полис, policy, insurance certificate, страховой полис, sugurta shartnomasi]
+
+  - id: passport
+    required: true
+    names:
+      uz: Xorijga chiqish pasporti nusxasi
+      ru: Копия загранпаспорта
+      en: Copy of the travel passport
+    keywords: [pasport, паспорт, passport, загранпаспорт, mrz, shaxsini tasdiqlovchi]
+
+  - id: travel_proof
+    required: true
+    names:
+      uz: Safar sanalarini tasdiqlovchi hujjat (chipta yoki pasportdagi chegara muhri)
+      ru: Документ, подтверждающий даты поездки (билет или отметка о пересечении границы)
+      en: Proof of travel dates (ticket or border stamp)
+    keywords: [chipta, билет, ticket, boarding pass, посадочный, e-ticket, itinerary, рейс, flight, chegara, пересечени]
+
+  - id: medical_report
+    required: true
+    names:
+      uz: Tibbiy muassasaning tashxis ko'rsatilgan ma'lumotnomasi
+      ru: Справка медицинского учреждения с диагнозом
+      en: Medical certificate from the clinic with the diagnosis
+    keywords: [tashxis, diagnoz, диагноз, справка, xulosa, выписка, заключение, diagnosis, medical report, medical certificate, discharge, icd, мкб]
+
+  - id: invoice
+    required: true
+    names:
+      uz: Klinika hisobi (sanalar, xizmatlar va narxlar bo'yicha)
+      ru: Счёт учреждения с разбивкой по датам, услугам и стоимости
+      en: Itemised clinic invoice (dates, services, prices)
+    keywords: [hisob-varaq, hisob varaq, счет, счёт, invoice, bill, rechnung, fatura, facture, itemized, itemised]
+
+  - id: payment_proof
+    required: true
+    names:
+      uz: To'lovni tasdiqlovchi hujjat (chek, kvitansiya yoki bank o'tkazmasi)
+      ru: Документ об оплате (чек, квитанция или подтверждение банка)
+      en: Proof of payment (receipt or bank transfer confirmation)
+    keywords: [chek, чек, kvitansiya, квитанция, оплата, оплачено, receipt, paid, payment confirmation, quittung, makbuz]
+
+  - id: prescription
+    required: true
+    when: medicines
+    names:
+      uz: Shifokor retsepti
+      ru: Рецепт врача
+      en: Doctor's prescription
+    keywords: [retsept, рецепт, prescription, rezept, recete, ordonnance, rx]
+
+  - id: sobriety_report
+    required: true
+    when: driving_accident
+    names:
+      uz: Alkogol va giyohvand moddalar yo'qligi haqida xulosa
+      ru: Заключение об отсутствии алкоголя и иных опьяняющих веществ
+      en: Report showing no alcohol or drugs
+    keywords: [alkogol, алкогол, опьянен, alcohol, blood alcohol, toxicolog, токсиколог, освидетельствован]
+
+  - id: bank_details
+    required: true
+    names:
+      uz: Bank rekvizitlari (karta yoki hisob raqami)
+      ru: Банковские реквизиты (номер карты или счёта)
+      en: Bank details (card or account number)
+    keywords: [rekvizit, реквизит, hisob raqami, расчетный счет, bank details, mfo, мфо, karta raqami, номер карты, iban, swift]

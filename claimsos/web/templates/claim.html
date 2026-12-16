@@ -1,0 +1,54 @@
+{% extends "base.html" %}{% block body %}
+<div class="card" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+<h2 style="margin:0">{{ c.ref }}</h2><span class="pill s-{{ c.status }}">{{ c.status }}</span>
+<span>{{ c.contact_name or "" }} <span class="muted">{{ c.contact }} · {{ c.channel }}</span></span>
+<form method="post" action="/claims/{{ c.id }}/product" style="margin-left:auto">
+<select name="product_id">{% if not product %}<option value="">Choose product…</option>{% endif %}
+{% for pid, p in products.items() %}<option value="{{ pid }}" {{ "selected" if product and product.id==pid }}>{{ p.name("uz") }}</option>{% endfor %}</select>
+<button class="ghost">Set product</button></form>
+<form method="post" action="/claims/{{ c.id }}/status"><select name="status">{% for st in statuses %}<option {{ "selected" if c.status==st }}>{{ st }}</option>{% endfor %}</select><button class="ghost">Set status</button></form>
+</div>
+
+<div class="grid">
+<div class="card"><h3 style="margin-top:0">Checklist</h3>
+{% if not result %}<p class="warn">Choose the product to check this claim.</p>{% else %}
+<table>
+{% for d in product.documents %}
+{% set got = d in result.received %}{% set miss = d in result.missing %}
+{% set maybe = (result.maybe_missing | selectattr(0, "equalto", d) | list) %}
+<tr><td>{% if got %}<span class="ok">✓</span>{% elif miss %}<span class="bad">✗</span>{% elif maybe %}<span class="warn">?</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+<td>{{ d.name("uz") }}<br><span class="muted">{{ d.name("ru") }}</span></td>
+<td class="muted">{% if d.when %}only if: {{ product.question(d.when, "en") }}{% endif %}</td></tr>
+{% endfor %}</table>
+{% if product.questions %}<form method="post" action="/claims/{{ c.id }}/answers" style="margin-top:12px">
+{% for qid in product.questions %}<div>{{ product.question(qid, "uz") }}
+<select name="q_{{ qid }}"><option value="">not answered</option>
+<option value="yes" {{ "selected" if answers.get(qid) is true }}>yes</option>
+<option value="no" {{ "selected" if answers.get(qid) is false }}>no</option></select></div>{% endfor %}
+<button class="ghost" style="margin-top:6px">Save answers</button></form>{% endif %}
+{% endif %}</div>
+
+<div class="card"><h3 style="margin-top:0">Reply the claimant would get now</h3>
+{% if reply_preview %}<pre>{{ reply_preview }}</pre>
+{% if c.channel == "email" %}<form method="post" action="/claims/{{ c.id }}/queue-reply" style="margin-top:8px"><button class="ghost">Put this reply in the outbox</button></form>{% endif %}
+{% else %}<p class="muted">No product yet.</p>{% endif %}</div>
+</div>
+
+<div class="card"><h3 style="margin-top:0">Files</h3><table>
+<tr><th>File</th><th>Recognised as</th><th>Problems</th><th>Set type by hand</th></tr>
+{% for x in files %}<tr>
+<td><a href="/files/{{ x.f.id }}/download" target="_blank">{{ x.f.filename }}</a><br><span class="muted">{{ (x.f.size/1024)|round(1) }} KB{% if x.f.duplicate_of %} · duplicate{% endif %}</span></td>
+<td>{% for t in x.types %}<span class="pill">{{ product.document(t).name("uz") if product and product.document(t) else t }}</span> {% else %}<span class="warn">not recognised</span>{% endfor %}
+{% if x.f.set_by_staff %}<br><span class="muted">set by staff</span>{% endif %}</td>
+<td class="bad">{{ x.problems|join(", ") }}</td>
+<td>{% if product %}<form method="post" action="/files/{{ x.f.id }}/types">
+<select name="types" multiple size="3">{% for d in product.documents %}<option value="{{ d.id }}" {{ "selected" if d.id in x.types }}>{{ d.name("uz") }}</option>{% endfor %}</select>
+<button class="ghost">Save</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="4" class="muted">No files.</td></tr>{% endfor %}
+</table></div>
+
+<div class="card"><h3 style="margin-top:0">Messages</h3><table>
+{% for m in messages %}<tr><td class="muted" style="white-space:nowrap">{{ m.created_at }}<br>{{ "→ out" if m.direction=="out" else "← in" }} · {{ m.status }}</td>
+<td><b>{{ m.subject or "" }}</b><pre>{{ (m.body or "")[:1500] }}</pre>{% if m.error %}<div class="bad">{{ m.error }}</div>{% endif %}</td></tr>
+{% else %}<tr><td class="muted">No messages.</td></tr>{% endfor %}</table></div>
+{% endblock %}

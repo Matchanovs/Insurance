@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}
+<div class="card"><h3 style="margin-top:0">Outbox: email replies waiting to be sent</h3>
+{% if not smtp %}<p class="warn">SMTP is not set up, so Send will not work yet.</p>{% endif %}
+{% for m in messages %}
+<div class="card"><div class="muted">{{ m.created_at }} · <a href="/claims/{{ m.claim_id }}">{{ m.ref }}</a> · to <b>{{ m.address }}</b></div>
+<div><b>{{ m.subject }}</b></div>{% if m.error %}<div class="bad">{{ m.error }}</div>{% endif %}
+<form method="post" action="/messages/{{ m.id }}/send"><textarea name="body">{{ m.body }}</textarea>
+<button>Send to {{ m.address }}</button></form>
+<form method="post" action="/messages/{{ m.id }}/discard" style="margin-top:6px"><button class="ghost">Discard</button></form></div>
+{% else %}<p class="muted">Nothing waiting.</p>{% endfor %}</div>
+{% endblock %}

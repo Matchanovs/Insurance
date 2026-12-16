@@ -1,0 +1,110 @@
+"""Settings, all read from environment variables (Railway "Variables" tab).
+
+See .env.example for the full list with explanations.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def _bool(name: str, default: bool) -> bool:
+    v = os.environ.get(name)
+    if v is None or v == "":
+        return default
+    return v.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
+
+
+@dataclass
+class Settings:
+    company_name: str = "ClaimsOS"
+    data_dir: Path = Path("./data")
+    products_dir: Path = Path(__file__).resolve().parent.parent / "config" / "products"
+    reply_language: str = "uz+ru"
+    # Safety switch: while false, email replies are saved in the dashboard
+    # outbox and NOT sent. Staff can send them one by one from the dashboard.
+    email_auto_reply: bool = False
+    max_file_mb: int = 20
+
+    # Staff dashboard
+    port: int = 8000
+    admin_user: str = "admin"
+    admin_password: str = ""
+
+    # Email (IMAP in, SMTP out)
+    imap_host: str = ""
+    imap_port: int = 993
+    imap_user: str = ""
+    imap_password: str = ""
+    imap_folder: str = "INBOX"
+    smtp_host: str = ""
+    smtp_port: int = 465
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_starttls: bool = False
+    email_from: str = ""
+    email_poll_seconds: int = 60
+    # Only emails that arrived after this date are processed (DD-Mon-YYYY, IMAP format)
+    email_since: str = ""
+
+    # Telegram
+    telegram_token: str = ""
+    telegram_staff_chat_id: str = ""
+
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def email_enabled(self) -> bool:
+        return bool(self.imap_host and self.imap_user and self.imap_password)
+
+    @property
+    def telegram_enabled(self) -> bool:
+        return bool(self.telegram_token)
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "claimsos.db"
+
+    @property
+    def files_dir(self) -> Path:
+        return self.data_dir / "files"
+
+
+def load_settings() -> Settings:
+    e = os.environ.get
+    s = Settings(
+        company_name=e("COMPANY_NAME", "ClaimsOS"),
+        data_dir=Path(e("DATA_DIR", "./data")),
+        reply_language=e("REPLY_LANGUAGE", "uz+ru"),
+        email_auto_reply=_bool("EMAIL_AUTO_REPLY", False),
+        max_file_mb=_int("MAX_FILE_MB", 20),
+        port=_int("PORT", 8000),
+        admin_user=e("ADMIN_USER", "admin"),
+        admin_password=e("ADMIN_PASSWORD", ""),
+        imap_host=e("IMAP_HOST", ""),
+        imap_port=_int("IMAP_PORT", 993),
+        imap_user=e("IMAP_USER", ""),
+        imap_password=e("IMAP_PASSWORD", ""),
+        imap_folder=e("IMAP_FOLDER", "INBOX"),
+        smtp_host=e("SMTP_HOST", ""),
+        smtp_port=_int("SMTP_PORT", 465),
+        smtp_user=e("SMTP_USER", "") or e("IMAP_USER", ""),
+        smtp_password=e("SMTP_PASSWORD", "") or e("IMAP_PASSWORD", ""),
+        smtp_starttls=_bool("SMTP_STARTTLS", False),
+        email_from=e("EMAIL_FROM", "") or e("IMAP_USER", ""),
+        email_poll_seconds=_int("EMAIL_POLL_SECONDS", 60),
+        email_since=e("EMAIL_SINCE", ""),
+        telegram_token=e("TELEGRAM_BOT_TOKEN", ""),
+        telegram_staff_chat_id=e("TELEGRAM_STAFF_CHAT_ID", ""),
+    )
+    if e("PRODUCTS_DIR"):
+        s.products_dir = Path(e("PRODUCTS_DIR"))
+    return s

@@ -1,0 +1,98 @@
+# Ixtiyoriy tibbiy sug'urta (voluntary medical insurance, ДМС)
+# DRAFT checklist: built from common practice of Uzbek insurers.
+# Replace it with your company's real list. Every field is explained in README.md.
+id: vmi
+names:
+  uz: Ixtiyoriy tibbiy sug'urta
+  ru: Добровольное медицинское страхование (ДМС)
+  en: Voluntary medical insurance
+# Words in an email subject or text that mean "this claim is about this product".
+detect_keywords:
+  - ixtiyoriy tibbiy
+  - дмс
+  - добровольн медицин
+  - voluntary medical
+  - vmi
+
+# Questions the Telegram bot asks. A document with `when:` is needed only if
+# the answer to that question is "yes".
+questions:
+  medicines:
+    uz: Dori-darmon sotib oldingizmi?
+    ru: Вы покупали лекарства?
+    en: Did you buy medicines?
+
+documents:
+  - id: application
+    required: true
+    names:
+      uz: Sug'urta to'lovi to'g'risida ariza
+      ru: Заявление на страховую выплату
+      en: Claim application form
+    keywords: [ariza, zayavlenie, заявление, application, claim form, to'lovi to'g'risida, на страховую выплату]
+
+  - id: policy
+    required: true
+    names:
+      uz: Sug'urta polisi yoki tibbiy sug'urta kartasi
+      ru: Страховой полис или карта ДМС
+      en: Insurance policy or medical insurance card
+    keywords: [polis, polisi, полис, policy, sug'urta kartasi, карта дмс, страховой полис, sugurta shartnomasi, договор страхования]
+
+  - id: passport
+    required: true
+    names:
+      uz: Pasport yoki ID-karta nusxasi
+      ru: Копия паспорта или ID-карты
+      en: Copy of passport or ID card
+    keywords: [pasport, паспорт, passport, id karta, id-karta, id card, shaxsini tasdiqlovchi, удостоверение личности, jshshir, пинфл, pinfl, mrz]
+
+  - id: medical_report
+    required: true
+    names:
+      uz: Tashxis ko'rsatilgan tibbiy xulosa yoki ko'chirma
+      ru: Медицинское заключение или выписка с диагнозом
+      en: Medical report or discharge summary with diagnosis
+    keywords: [tashxis, diagnoz, диагноз, tibbiy xulosa, ko'chirma, kochirma, выписка, заключение, epikriz, эпикриз, diagnosis, medical report, discharge summary, мкб, mkb, icd]
+
+  - id: invoice
+    required: true
+    names:
+      uz: Klinika hisob-varag'i (xizmatlar va narxlar ro'yxati bilan)
+      ru: Счёт клиники с перечнем услуг и цен
+      en: Clinic invoice listing services and prices
+    keywords: [hisob-varaq, hisob varaq, hisobvaraq, счет, счёт, счет-фактура, invoice, xizmatlar ro'yxati, перечень услуг, калькуляция, smeta, смета]
+
+  - id: payment_proof
+    required: true
+    names:
+      uz: To'lov cheki yoki kvitansiya
+      ru: Чек или квитанция об оплате
+      en: Payment receipt
+    keywords: [chek, чек, kvitansiya, квитанция, to'lov cheki, to'langan, оплата, оплачено, receipt, paid, fiskal, фискальн, kassa, касса]
+
+  - id: prescription
+    required: true
+    when: medicines
+    names:
+      uz: Shifokor retsepti
+      ru: Рецепт врача
+      en: Doctor's prescription
+    keywords: [retsept, рецепт, prescription, rp., назначение]
+
+  - id: pharmacy_receipt
+    required: true
+    when: medicines
+    names:
+      uz: Dorixona cheki
+      ru: Чек из аптеки
+      en: Pharmacy receipt
+    keywords: [dorixona, аптека, apteka, pharmacy]
+
+  - id: bank_details
+    required: true
+    names:
+      uz: Bank rekvizitlari (karta yoki hisob raqami)
+      ru: Банковские реквизиты (номер карты или счёта)
+      en: Bank details (card or account number)
+    keywords: [rekvizit, реквизит, hisob raqami, расчетный счет, расчётный счёт, bank details, mfo, мфо, karta raqami, номер карты, iban]
