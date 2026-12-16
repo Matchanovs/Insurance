@@ -40,17 +40,23 @@ async def _send(chat, outs: list[Out]) -> None:
 
 @contextlib.asynccontextmanager
 async def _typing(chat):
-    """Show "typing…" in the chat until the work is done (Telegram clears it after ~5 s)."""
+    """Show "typing…" in the chat until the work is done (Telegram clears it after ~5 s).
+    The loop is stopped between requests, never in the middle of one."""
+    stop = asyncio.Event()
+
     async def loop():
-        while True:
-            with contextlib.suppress(Exception):
-                await chat.send_chat_action(ChatAction.TYPING)
-            await asyncio.sleep(4)
+        while not stop.is_set():
+            try:
+                await asyncio.wait_for(chat.send_chat_action(ChatAction.TYPING), timeout=5)
+            except Exception:
+                pass
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=4)
     task = asyncio.create_task(loop())
     try:
         yield
     finally:
-        task.cancel()
+        stop.set()
 
 
 def build_application(service: ClaimsService) -> Application:
@@ -65,9 +71,11 @@ def build_application(service: ClaimsService) -> Application:
     async def run(update: Update, fn, *args):
         chat_id = str(update.effective_chat.id)
         lock = locks.setdefault(chat_id, asyncio.Lock())
+        started = time.monotonic()
         async with _typing(update.effective_chat), lock:
             outs = await asyncio.to_thread(fn, *args)
         await _send(update.effective_chat, outs)
+        log.info("telegram: %s answered with %d message(s) in %.1fs", fn.__name__, len(outs), time.monotonic() - started)
 
     async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         chat, name, hint = who(update)
@@ -129,11 +137,17 @@ def build_application(service: ClaimsService) -> Application:
 
     async def on_callback(update: Update, ctx):
         q = update.callback_query
-        await q.answer()
-        with contextlib.suppress(Exception):   # stop old buttons being pressed twice
-            await q.edit_message_reply_markup(None)
+        data = q.data or ""
+        log.info("telegram: button pressed (%s)", data.split(":", 1)[0] or "?")
+        with contextlib.suppress(Exception):
+            await q.answer()
+
+        async def drop_buttons():   # stop old buttons being pressed twice
+            with contextlib.suppress(Exception):
+                await q.edit_message_reply_markup(None)
+        asyncio.create_task(drop_buttons())
         chat, name, hint = who(update)
-        await run(update, flow.callback, chat, name, q.data or "", hint)
+        await run(update, flow.callback, chat, name, data, hint)
 
     async def on_text(update: Update, ctx):
         chat, _, hint = who(update)
@@ -153,6 +167,19 @@ def build_application(service: ClaimsService) -> Application:
         except Exception as exc:  # pragma: no cover - network
             log.warning("could not set the bot's command menu: %s", exc)
 
+    async def on_error(update, ctx):
+        kind = "button" if isinstance(update, Update) and update.callback_query else \
+               "message" if isinstance(update, Update) and update.effective_message else "other"
+        log.error("telegram: %s update failed: %r", kind, ctx.error, exc_info=ctx.error)
+        if isinstance(update, Update) and update.effective_chat:
+            with contextlib.suppress(Exception):
+                chat, _, hint = who(update)
+                lang = flow.lang(chat, hint)
+                await update.effective_chat.send_message(
+                    {"uz": "Kechirasiz, xatolik yuz berdi. Iltimos, qayta urinib ko'ring yoki /start yuboring.",
+                     "ru": "Извините, произошла ошибка. Попробуйте ещё раз или отправьте /start.",
+                     "en": "Sorry, something went wrong. Please try again or send /start."}[lang])
+
     app = Application.builder().token(service.settings.telegram_token).concurrent_updates(True).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("new", new))
@@ -162,6 +189,7 @@ def build_application(service: ClaimsService) -> Application:
     app.add_handler(MessageHandler(filters.Document.ALL | filters.PHOTO, on_file))
     app.add_handler(CallbackQueryHandler(on_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
+    app.add_error_handler(on_error)
 
     if staff_chat:
         def notify_complete(claim):
