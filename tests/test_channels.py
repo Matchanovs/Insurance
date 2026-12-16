@@ -149,7 +149,7 @@ def test_dashboard_claim_page_and_manual_type(service, monkeypatch):
     c = _client(service, ch)
     auth = ("admin", "secret")
     page = c.get(f"/claims/{claim['id']}", auth=auth)
-    assert page.status_code == 200 and out["ref"] in page.text and "not recognised" in page.text
+    assert page.status_code == 200 and out["ref"] in page.text and "aniqlanmadi" in page.text
     fid = service.store.files(claim["id"])[0]["id"]
     r = c.post(f"/files/{fid}/types", data={"types": ["passport", "policy"]}, auth=auth, follow_redirects=False)
     assert r.status_code == 303

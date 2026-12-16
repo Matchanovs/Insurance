@@ -1,19 +1,20 @@
 {% extends "base.html" %}{% block body %}
 <div class="card">
-<form method="get" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-<b>Claims</b>
-<a class="pill" href="/">All</a>
-{% for st in statuses %}<a class="pill s-{{st}}" href="/?status={{st}}">{{ st }} ({{ stats.get(st,0) }})</a>{% endfor %}
+<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+<b>1-qism. Kelib tushgan arizalar</b>
+<a class="pill" href="/">Hammasi</a>
+{% for x in statuses %}<a class="pill s-{{x}}" href="/?status={{x}}">{{ status_label(x) }} ({{ counts[x] }})</a>{% endfor %}
 <span class="muted" style="margin-left:auto">Outbox: <a href="/outbox">{{ outbox }}</a></span>
-</form></div>
+</div>
+<p class="muted" style="margin:8px 0 0">Hujjatlar yig'ilgach, arizani oching va «Qabul qilish»ni bosing. Shunda u 2-qismga o'tadi va hujjatlar jadvalga o'qiladi.</p></div>
 <div class="card"><table>
-<tr><th>Reference</th><th>Product</th><th>From</th><th>Channel</th><th>Files</th><th>Missing</th><th>Status</th><th>Updated</th></tr>
+<tr><th>Raqam</th><th>Mijoz</th><th>Polis</th><th>Kanal</th><th>Fayllar</th><th>Yetishmaydi</th><th>Holati</th><th>Yangilangan</th></tr>
 {% for r in rows %}<tr>
-<td><a href="/claims/{{ r.c.id }}">{{ r.c.ref }}</a></td><td>{{ r.product }}</td>
-<td>{{ r.c.contact_name or "" }} <span class="muted">{{ r.c.contact }}</span></td><td>{{ r.c.channel }}</td>
-<td>{{ r.files }}</td>
-<td>{% if r.missing is none %}<span class="warn">product?</span>{% elif r.missing %}<span class="bad">{{ r.missing }}</span>{% else %}<span class="ok">0</span>{% endif %}</td>
-<td><span class="pill s-{{ r.c.status }}">{{ r.c.status }}</span></td><td class="muted">{{ r.c.updated_at }}</td></tr>
-{% else %}<tr><td colspan="8" class="muted">No claims yet.</td></tr>{% endfor %}
+<td><a href="/claims/{{ r.c.id }}">{{ r.c.ref }}</a><br><span class="muted">{{ r.product }}</span></td>
+<td>{{ r.c.contact_name or "" }}{% if r.c.channel == "telegram" %} <a class="muted" href="/chat/{{ r.c.contact }}">chat</a>{% else %} <span class="muted">{{ r.c.contact }}</span>{% endif %}</td>
+<td>{{ r.c.policy_no or "—" }}</td><td>{{ r.c.channel }}</td><td>{{ r.files }}</td>
+<td>{% if r.missing is none %}<span class="muted">—</span>{% elif r.missing %}<span class="bad">{{ r.missing }}</span>{% else %}<span class="ok">0</span>{% endif %}</td>
+<td><span class="pill s-{{ r.c.status }}">{{ status_label(r.c.status) }}</span></td><td class="muted">{{ r.c.updated_at }}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">Hozircha arizalar yo'q.</td></tr>{% endfor %}
 </table></div>
 {% endblock %}

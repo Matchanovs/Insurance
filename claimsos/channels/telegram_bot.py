@@ -248,6 +248,30 @@ def build_application(service: ClaimsService) -> Application:
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
     app.add_error_handler(on_error)
 
+    def _deliver(chat_id: str, text: str, buttons=None):
+        """Send from a dashboard thread through the bot's own event loop and wait for the result."""
+        loop = loop_holder.get("loop")
+        if not loop:
+            raise RuntimeError("the bot is still starting")
+        markup = _markup(Out("", buttons or [])) if buttons else None
+        fut = asyncio.run_coroutine_threadsafe(
+            app.bot.send_message(int(chat_id), text, parse_mode=ParseMode.HTML, reply_markup=markup), loop)
+        fut.result(timeout=20)
+
+    def notify_client(claim, status, text):
+        chat_id = claim["contact"]
+        lang = flow.lang(chat_id)
+        if status == "needs_docs":
+            # the claimant's next files go to this claim
+            service.store.tg_set(chat_id, claim["id"])
+            buttons = [[(flow.ui("btn_review", lang), "rv")]]
+        else:
+            buttons = [[(flow.ui("btn_menu", lang), "m:menu")]]
+        _deliver(chat_id, text, buttons)
+
+    service.client_notifiers["telegram"] = notify_client
+    service.chat_senders["telegram"] = lambda chat_id, text: _deliver(chat_id, text)
+
     if staff_chat:
         def notify_complete(claim):
             loop = loop_holder.get("loop")

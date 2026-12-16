@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS claims (
     channel TEXT NOT NULL,            -- email | telegram
     contact TEXT NOT NULL,            -- email address or telegram chat id
     contact_name TEXT,
-    status TEXT NOT NULL DEFAULT 'collecting',  -- collecting | complete | in_review | closed
+    status TEXT NOT NULL DEFAULT 'collecting',  -- see statuses.py
     answers TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -86,6 +86,28 @@ CREATE TABLE IF NOT EXISTS tg_profile (
     updated_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS claim_data (
+    claim_id INTEGER PRIMARY KEY REFERENCES claims(id),
+    fields TEXT NOT NULL DEFAULT '{}',      -- values read from the documents, staff can edit
+    edited TEXT NOT NULL DEFAULT '[]',      -- field names staff changed by hand
+    state TEXT NOT NULL DEFAULT 'none',     -- none | running | done | failed
+    error TEXT,
+    updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS claim_items (
+    id INTEGER PRIMARY KEY,
+    claim_id INTEGER NOT NULL REFERENCES claims(id),
+    file_id INTEGER,
+    name TEXT,
+    quantity REAL,
+    unit_price REAL,
+    amount REAL,
+    source TEXT NOT NULL DEFAULT 'ai',      -- ai | staff
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_items_claim ON claim_items(claim_id);
+
 CREATE TABLE IF NOT EXISTS tg_state (
     chat_id TEXT PRIMARY KEY,
     claim_id INTEGER,
@@ -122,6 +144,8 @@ class Store:
         claim_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(claims)")}
         if "policy_no" not in claim_cols:
             self._conn.execute("ALTER TABLE claims ADD COLUMN policy_no TEXT")
+        if "staff_note" not in claim_cols:
+            self._conn.execute("ALTER TABLE claims ADD COLUMN staff_note TEXT")
         tg_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(tg_state)")}
         if "lang" not in tg_cols:
             self._conn.execute("ALTER TABLE tg_state ADD COLUMN lang TEXT")
@@ -175,13 +199,17 @@ class Store:
 
     def open_claim_for(self, channel: str, contact: str) -> sqlite3.Row | None:
         return self.one(
-            "SELECT * FROM claims WHERE channel=? AND contact=? AND status IN ('collecting') ORDER BY id DESC LIMIT 1",
+            "SELECT * FROM claims WHERE channel=? AND contact=? AND status IN ('collecting', 'needs_docs') ORDER BY id DESC LIMIT 1",
             channel, contact,
         )
 
-    def list_claims(self, status: str | None = None, limit: int = 200) -> list[sqlite3.Row]:
+    def list_claims(self, status: str | None = None, limit: int = 200, statuses=None) -> list[sqlite3.Row]:
         if status:
             return self.q("SELECT * FROM claims WHERE status=? ORDER BY updated_at DESC LIMIT ?", status, limit)
+        if statuses is not None:
+            marks = ",".join("?" for _ in statuses) or "''"
+            return self.q(f"SELECT * FROM claims WHERE status IN ({marks}) ORDER BY updated_at DESC LIMIT ?",
+                          *statuses, limit)
         return self.q("SELECT * FROM claims ORDER BY updated_at DESC LIMIT ?", limit)
 
     def update_claim(self, claim_id: int, **fields) -> None:
@@ -195,6 +223,51 @@ class Store:
     @staticmethod
     def answers(claim: sqlite3.Row) -> dict:
         return json.loads(claim["answers"] or "{}")
+
+    # ---- data read from the documents (part 2) ------------------------------
+    def claim_data(self, claim_id: int) -> dict:
+        row = self.one("SELECT * FROM claim_data WHERE claim_id=?", claim_id)
+        if not row:
+            return {"fields": {}, "edited": [], "state": "none", "error": None, "updated_at": None}
+        return {"fields": json.loads(row["fields"] or "{}"), "edited": json.loads(row["edited"] or "[]"),
+                "state": row["state"], "error": row["error"], "updated_at": row["updated_at"]}
+
+    def set_claim_data(self, claim_id: int, **f) -> None:
+        for key in ("fields", "edited"):
+            if key in f and not isinstance(f[key], str):
+                f[key] = json.dumps(f[key], ensure_ascii=False)
+        f["updated_at"] = now()
+        with self.tx() as c:
+            c.execute("INSERT OR IGNORE INTO claim_data(claim_id) VALUES (?)", (claim_id,))
+            cols = ", ".join(f"{k}=?" for k in f)
+            c.execute(f"UPDATE claim_data SET {cols} WHERE claim_id=?", (*f.values(), claim_id))
+
+    def items(self, claim_id: int) -> list[sqlite3.Row]:
+        return self.q("SELECT * FROM claim_items WHERE claim_id=? ORDER BY id", claim_id)
+
+    def item(self, item_id: int) -> sqlite3.Row | None:
+        return self.one("SELECT * FROM claim_items WHERE id=?", item_id)
+
+    def add_item(self, claim_id: int, name, quantity=None, unit_price=None, amount=None, file_id=None,
+                 source: str = "ai") -> int:
+        with self.tx() as c:
+            return c.execute(
+                "INSERT INTO claim_items(claim_id, file_id, name, quantity, unit_price, amount, source, created_at) "
+                "VALUES (?,?,?,?,?,?,?,?)", (claim_id, file_id, name, quantity, unit_price, amount, source, now()),
+            ).lastrowid
+
+    def update_item(self, item_id: int, **f) -> None:
+        cols = ", ".join(f"{k}=?" for k in f)
+        with self.tx() as c:
+            c.execute(f"UPDATE claim_items SET {cols} WHERE id=?", (*f.values(), item_id))
+
+    def delete_item(self, item_id: int) -> None:
+        with self.tx() as c:
+            c.execute("DELETE FROM claim_items WHERE id=?", (item_id,))
+
+    def clear_ai_items(self, claim_id: int) -> None:
+        with self.tx() as c:
+            c.execute("DELETE FROM claim_items WHERE claim_id=? AND source='ai'", (claim_id,))
 
     # ---- files ------------------------------------------------------------
     def save_file_bytes(self, claim_ref: str, sha: str, filename: str, data: bytes) -> Path:
@@ -335,6 +408,27 @@ class Store:
             channel, address, day,
         )
         return row["n"] if row else 0
+
+    def conversation(self, channel: str, address: str, limit: int = 300) -> list[sqlite3.Row]:
+        """Messages exchanged with one person (all their claims, plus chat), oldest first."""
+        rows = self.q("SELECT m.*, c.ref FROM messages m LEFT JOIN claims c ON c.id=m.claim_id "
+                      "WHERE m.channel=? AND m.address=? ORDER BY m.id DESC LIMIT ?", channel, address, limit)
+        return list(reversed(rows))
+
+    def chats(self, channel: str = "telegram") -> list[dict]:
+        """Everyone who wrote to the bot, newest conversation first."""
+        rows = self.q(
+            "SELECT p.chat_id AS address, p.full_name, p.phone, "
+            "(SELECT MAX(id) FROM messages m WHERE m.channel=? AND m.address=p.chat_id) AS last_id, "
+            "(SELECT COUNT(*) FROM claims c WHERE c.channel=? AND c.contact=p.chat_id) AS claims "
+            "FROM tg_profile p", channel, channel)
+        out = []
+        for r in rows:
+            last = self.message(r["last_id"]) if r["last_id"] else None
+            out.append({"address": r["address"], "name": r["full_name"], "phone": r["phone"],
+                        "claims": r["claims"], "last": last})
+        out.sort(key=lambda x: x["last"]["id"] if x["last"] else 0, reverse=True)
+        return out
 
     def stats(self) -> dict:
         rows = self.q("SELECT status, COUNT(*) n FROM claims GROUP BY status")

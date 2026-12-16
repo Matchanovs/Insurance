@@ -2,13 +2,18 @@
 from __future__ import annotations
 
 import hashlib
+import html
+import re
 import json
 import logging
 import sqlite3
 import time
 from dataclasses import dataclass
 
+import threading
+
 from . import classify as clf
+from . import statuses as st
 from .checker import CheckResult, FileInfo, check_claim
 from .config import Settings
 from .extract import extract, kind_for
@@ -36,6 +41,10 @@ class ClaimsService:
         self.products = products or load_products(settings.products_dir)
         self.on_complete = []   # callbacks(claim_row) e.g. notify staff
         self.on_submit = []     # callbacks(claim_row) when a claimant submits a claim for review
+        # channel -> fn(claim_row, status, note) that tells the claimant; raises if it could not
+        self.client_notifiers: dict = {}
+        # channel -> fn(address, html_text) that sends a staff message from the dashboard chat
+        self.chat_senders: dict = {}
         self.gemini = (
             GeminiClassifier(settings.gemini_api_key, settings.gemini_model) if settings.gemini_enabled else None
         )
@@ -193,3 +202,166 @@ class ClaimsService:
             status=status, external_id=external_id, in_reply_to=in_reply_to, error=error,
             sent_at=now() if status == "sent" else None,
         )
+
+    # ---- staff review (dashboard) ----------------------------------------------------
+    def set_status(self, claim_id: int, status: str, note: str = "", notify: bool = True) -> str:
+        """Staff move a claim to a status. Returns what happened to the claimant's message:
+        "sent", "outbox", "failed: ..." or "not sent"."""
+        if status not in st.ALL:
+            raise ValueError(f"unknown status {status}")
+        note = (note or "").strip()
+        if status == "needs_docs" and not note:
+            raise ValueError("write what is missing")
+        claim = self.store.claim(claim_id)
+        if claim is None:
+            raise ValueError("no such claim")
+        fields = {"status": status}
+        if status == "needs_docs":
+            fields["staff_note"] = note
+        self.store.update_claim(claim_id, **fields)
+        claim = self.store.claim(claim_id)
+        if status in st.PART2 and claim_id and self.store.claim_data(claim_id)["state"] == "none":
+            self.start_extraction(claim_id)
+        if not notify:
+            return "not sent"
+        return self.notify_client(claim, status, note)
+
+    def notify_client(self, claim, status: str, note: str = "") -> str:
+        lang = "uz"
+        if claim["channel"] == "telegram":
+            lang = self.store.tg_lang(claim["contact"]) or "uz"
+        elif self.settings.reply_language in ("uz", "ru", "en"):
+            lang = self.settings.reply_language
+        text = st.notice(status, claim["ref"], note, lang)
+        plain = html.unescape(re.sub(r"</?[bi]>", "", text))
+        if claim["channel"] == "email":
+            subject = f"{claim['ref']}: " + st.client_label(status, lang)
+            self.log_outgoing(claim["id"], "email", claim["contact"], subject, plain, "outbox")
+            return "outbox"
+        sender = self.client_notifiers.get(claim["channel"])
+        if sender is None:
+            self.log_outgoing(claim["id"], claim["channel"], claim["contact"], None, plain, "failed",
+                              error="the bot is not running")
+            return "failed: the bot is not running"
+        try:
+            sender(claim, status, text)
+        except Exception as exc:
+            self.log_outgoing(claim["id"], claim["channel"], claim["contact"], None, plain, "failed", error=str(exc)[:300])
+            return f"failed: {str(exc)[:120]}"
+        self.log_outgoing(claim["id"], claim["channel"], claim["contact"], None, plain, "sent")
+        return "sent"
+
+    def send_chat(self, channel: str, address: str, text: str) -> str:
+        """A staff member writes to a claimant from the dashboard chat."""
+        text = (text or "").strip()
+        if not text:
+            raise ValueError("empty message")
+        last = self.store.latest_claim_for(channel, address)
+        claim_id = last["id"] if last else None
+        lang = (self.store.tg_lang(address) if channel == "telegram" else None) or "uz"
+        head = st.STAFF_MESSAGE.get(lang, st.STAFF_MESSAGE["uz"])
+        body = f"<b>{html.escape(head, quote=False)}</b>\n{html.escape(text, quote=False)}"
+        sender = self.chat_senders.get(channel)
+        if sender is None:
+            self.log_outgoing(claim_id, channel, address, "chat", text, "failed", error="the bot is not running")
+            return "failed: the bot is not running"
+        try:
+            sender(address, body)
+        except Exception as exc:
+            self.log_outgoing(claim_id, channel, address, "chat", text, "failed", error=str(exc)[:300])
+            return f"failed: {str(exc)[:120]}"
+        self.log_outgoing(claim_id, channel, address, "chat", text, "sent")
+        return "sent"
+
+    # ---- reading the documents into a table (part 2) -----------------------------------
+    def start_extraction(self, claim_id: int, wait: bool = False) -> bool:
+        if self.gemini is None:
+            self.store.set_claim_data(claim_id, state="failed", error="Gemini o'chiq (GEMINI_API_KEY yo'q)")
+            return False
+        if self.store.claim_data(claim_id)["state"] == "running":
+            return False
+        self.store.set_claim_data(claim_id, state="running", error=None)
+        t = threading.Thread(target=self._extract, args=(claim_id,), daemon=True, name=f"extract-{claim_id}")
+        t.start()
+        if wait:
+            t.join()
+        return True
+
+    def _extract(self, claim_id: int) -> None:
+        try:
+            claim = self.store.claim(claim_id)
+            blocking = {"empty", "unreadable", "password_protected", "unsupported_type", "too_large"}
+            per_file, errors = [], []
+            for f in self.store.files(claim_id):
+                if f["duplicate_of"] or set(json.loads(f["problems"])) & blocking or not f["path"]:
+                    continue
+                try:
+                    data = open(f["path"], "rb").read()
+                except OSError:
+                    continue
+                try:
+                    out = self.gemini.extract_data(f["filename"], data, f["mime"], f["text_excerpt"] or "")
+                except GeminiError as exc:
+                    errors.append(f"{f['filename']}: {exc}")
+                    continue
+                per_file.append((f, json.loads(f["doc_types"]), out))
+            fields = merge_fields(per_file, claim)
+            current = self.store.claim_data(claim_id)
+            for k in current["edited"]:          # staff's own values stay
+                if k in current["fields"]:
+                    fields[k] = current["fields"][k]
+            self.store.clear_ai_items(claim_id)
+            has_receipt = any("receipts" in types for _, types, _ in per_file)
+            for f, types, out in per_file:
+                if has_receipt and "receipts" not in types:
+                    continue
+                for it in out["items"]:
+                    self.store.add_item(claim_id, it["name"], it["quantity"], it["unit_price"], it["amount"],
+                                        file_id=f["id"], source="ai")
+            state = "done" if per_file or not errors else "failed"
+            self.store.set_claim_data(claim_id, fields=fields, state=state,
+                                      error="; ".join(errors)[:1000] if errors else None)
+            log.info("extraction for claim %s: %d file(s) read, %d failed", claim_id, len(per_file), len(errors))
+        except Exception as exc:  # pragma: no cover
+            log.exception("extraction failed for claim %s", claim_id)
+            self.store.set_claim_data(claim_id, state="failed", error=str(exc)[:300])
+
+
+# Which document to trust first for each value.
+_PREFER = {
+    "patient_name": ("application", "medical_report"),
+    "policy_no": ("application",),
+    "clinic": ("medical_report", "receipts"),
+    "diagnosis": ("medical_report",),
+    "icd10": ("medical_report",),
+    "service_date": ("medical_report",),
+    "payment_date": ("receipts",),
+    "currency": ("receipts",),
+}
+FIELD_ORDER = ["patient_name", "policy_no", "clinic", "diagnosis", "icd10", "service_date",
+               "receipt_no", "payment_date", "total_amount", "currency"]
+
+
+def merge_fields(per_file, claim) -> dict:
+    """One set of claim values from what each document showed."""
+    fields: dict = {}
+    for key in FIELD_ORDER:
+        if key in ("receipt_no", "total_amount"):
+            continue
+        prefer = _PREFER.get(key, ())
+        ranked = sorted(per_file, key=lambda x: min([prefer.index(t) for t in x[1] if t in prefer] or [99]))
+        for _, _, out in ranked:
+            v = out["fields"].get(key)
+            if v not in (None, ""):
+                fields[key] = v
+                break
+    receipts = [out for _, types, out in per_file if "receipts" in types] or [out for _, _, out in per_file]
+    nos = [str(o["fields"]["receipt_no"]) for o in receipts if o["fields"].get("receipt_no")]
+    if nos:
+        fields["receipt_no"] = ", ".join(dict.fromkeys(nos))
+    totals = [o["fields"].get("total_amount") for o in receipts if isinstance(o["fields"].get("total_amount"), (int, float))]
+    if totals:
+        fields["total_amount"] = round(sum(totals), 2)
+    if not fields.get("policy_no") and claim is not None and claim["policy_no"]:
+        fields["policy_no"] = claim["policy_no"]
+    return fields

@@ -1,55 +1,135 @@
 {% extends "base.html" %}{% block body %}
 <div class="card" style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
-<h2 style="margin:0">{{ c.ref }}</h2><span class="pill s-{{ c.status }}">{{ c.status }}</span>
-<span>{{ c.contact_name or "" }} <span class="muted">{{ c.contact }} · {{ c.channel }}</span></span>
+<h2 style="margin:0">{{ c.ref }}</h2><span class="pill s-{{ c.status }}">{{ status_label(c.status) }}</span>
+<span class="muted">{{ part }}-qism</span>
+<span>{{ c.contact_name or "" }} <span class="muted">· {{ c.channel }}{% if c.policy_no %} · polis {{ c.policy_no }}{% endif %}</span>
+{% if c.channel == "telegram" %} · <a href="/chat/{{ c.contact }}">Mijoz bilan chat</a>{% else %} <span class="muted">{{ c.contact }}</span>{% endif %}</span>
 <form method="post" action="/claims/{{ c.id }}/product" style="margin-left:auto">
-<select name="product_id">{% if not product %}<option value="">Choose product…</option>{% endif %}
+<select name="product_id">{% if not product %}<option value="">Mahsulotni tanlang…</option>{% endif %}
 {% for pid, p in products.items() %}<option value="{{ pid }}" {{ "selected" if product and product.id==pid }}>{{ p.name("uz") }}</option>{% endfor %}</select>
-<button class="ghost">Set product</button></form>
-<form method="post" action="/claims/{{ c.id }}/status"><select name="status">{% for st in statuses %}<option {{ "selected" if c.status==st }}>{{ st }}</option>{% endfor %}</select><button class="ghost">Set status</button></form>
+<button class="ghost">Saqlash</button></form>
 </div>
 
+{% if c.status == "needs_docs" and c.staff_note %}<div class="banner"><b>Mijozga yuborilgan kamchilik:</b> {{ c.staff_note }}</div>{% endif %}
+
+<div class="card"><h3 style="margin-top:0">Xodim harakati</h3>
+{% if part == 1 %}
 <div class="grid">
-<div class="card"><h3 style="margin-top:0">Checklist</h3>
-{% if not result %}<p class="warn">Choose the product to check this claim.</p>{% else %}
+<form method="post" action="/claims/{{ c.id }}/status">
+<input type="hidden" name="status" value="needs_docs"><input type="hidden" name="notify" value="1">
+<b>Kamchilikni mijozga yuborish</b><br><span class="muted">Mijoz shu matnni botda oladi va hujjatlarni qo'shib qayta yuboradi.</span>
+<textarea name="note" required style="min-height:90px" placeholder="Masalan: Chekning asl nusxasi xira, qayta rasmga olib yuboring.">{{ c.staff_note or "" }}</textarea>
+<button>Bot orqali mijozga yuborish</button></form>
+<div>
+<form method="post" action="/claims/{{ c.id }}/status" style="margin-bottom:14px">
+<input type="hidden" name="status" value="accepted">
+<b>Hujjatlar to'liq: qabul qilish</b><br><span class="muted">Ariza 2-qismga o'tadi, hujjatlar jadvalga o'qiladi.</span><br>
+<label><input type="checkbox" name="notify" value="1" checked> Mijozga xabar berish</label><br>
+<button>Qabul qilish</button></form>
+<form method="post" action="/claims/{{ c.id }}/status">
+<input type="hidden" name="status" value="rejected">
+<b>Rad etish</b> <input name="note" placeholder="Sabab (mijozga boradi)" style="width:60%"><br>
+<label><input type="checkbox" name="notify" value="1" checked> Mijozga xabar berish</label>
+<button class="ghost">Rad etish</button></form>
+</div></div>
+{% else %}
+<form method="post" action="/claims/{{ c.id }}/status" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+<b>Yangi holat:</b>
+<select name="status">{% for x in part2 %}<option value="{{ x }}" {{ "selected" if c.status==x }}>{{ status_label(x) }}</option>{% endfor %}</select>
+<input name="note" placeholder="Izoh (mijozga boradi, ixtiyoriy)" style="flex:1;min-width:220px">
+<label><input type="checkbox" name="notify" value="1" checked> Mijozga xabar berish</label>
+<button>Saqlash</button></form>
+{% endif %}
+<details style="margin-top:12px"><summary class="muted">Boshqa holatga o'tkazish</summary>
+<form method="post" action="/claims/{{ c.id }}/status" style="margin-top:8px">
+<select name="status">{% for x in part1 + part2 %}<option value="{{ x }}" {{ "selected" if c.status==x }}>{{ status_label(x) }}</option>{% endfor %}</select>
+<input name="note" placeholder="Izoh">
+<label><input type="checkbox" name="notify" value="1"> Mijozga xabar berish</label>
+<button class="ghost">O'tkazish</button></form></details>
+</div>
+
+{% if part == 2 or items or data.state != "none" %}
+<div class="card" id="jadval"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+<h3 style="margin:0">Hujjatlardan olingan ma'lumotlar</h3>
+{% if data.state == "running" %}<span class="warn">Hujjatlar o'qilmoqda… sahifani bir ozdan so'ng yangilang.</span>
+{% elif data.state == "done" %}<span class="ok">O'qildi</span>
+{% elif data.state == "failed" %}<span class="bad">O'qishda xato</span>{% endif %}
+<form method="post" action="/claims/{{ c.id }}/extract" style="margin-left:auto"><button class="ghost" {{ "disabled" if not gemini_on }}>Qayta o'qish (Gemini)</button></form>
+<a href="/claims/{{ c.id }}/export.xlsx"><button class="ghost" type="button">Excel</button></a></div>
+{% if data.error %}<p class="muted">{{ data.error }}</p>{% endif %}
+<p class="muted">Test rejimi: qiymatlarni tekshirib, kerak bo'lsa tuzating. Qo'lda o'zgartirilgan qiymat qayta o'qishda saqlanib qoladi.</p>
+<form method="post" action="/claims/{{ c.id }}/data">
+<table>{% for k in field_order %}<tr><td style="width:200px">{{ field_labels[k] }}{% if k in data.edited %} <span class="muted">(qo'lda)</span>{% endif %}</td>
+<td><input name="f_{{ k }}" value="{{ data.fields.get(k, '') if data.fields.get(k) is not none else '' }}"></td></tr>{% endfor %}</table>
+<button style="margin-top:8px">Ma'lumotlarni saqlash</button></form>
+
+<h4>Xizmatlar va dorilar</h4>
+<table><tr><th>Nomi</th><th style="width:90px">Soni</th><th style="width:130px">Narxi</th><th style="width:140px">Summa</th><th>Manba</th><th></th></tr>
+{% for it in items %}<tr>
+<td><input form="it{{ it.id }}" name="name" value="{{ it.name or '' }}"></td>
+<td><input form="it{{ it.id }}" name="quantity" value="{{ '%g' % it.quantity if it.quantity is not none else '' }}"></td>
+<td><input form="it{{ it.id }}" name="unit_price" value="{{ '%g' % it.unit_price if it.unit_price is not none else '' }}"></td>
+<td><input form="it{{ it.id }}" name="amount" value="{{ '%g' % it.amount if it.amount is not none else '' }}"></td>
+<td class="muted">{{ "qo'lda" if it.source == "staff" else (file_names.get(it.file_id) or "AI") }}</td>
+<td style="white-space:nowrap"><form id="it{{ it.id }}" method="post" action="/items/{{ it.id }}" style="display:inline">
+<button class="ghost" name="action" value="save">Saqlash</button> <button class="ghost" name="action" value="delete">O'chirish</button></form></td></tr>
+{% else %}<tr><td colspan="6" class="muted">Hali qator yo'q.</td></tr>{% endfor %}
+<tr><td><input form="newitem" name="name" placeholder="Yangi qator nomi" required></td><td><input form="newitem" name="quantity"></td>
+<td><input form="newitem" name="unit_price"></td><td><input form="newitem" name="amount" placeholder="bo'sh: soni × narxi"></td><td></td>
+<td><form id="newitem" method="post" action="/claims/{{ c.id }}/items"><button class="ghost">Qo'shish</button></form></td></tr>
+<tr><td colspan="3" style="text-align:right"><b>Qatorlar jami</b></td><td><b>{{ "{:,.2f}".format(items_total).replace(",", " ") }}</b></td><td colspan="2"></td></tr>
+</table></div>
+{% endif %}
+
+<div class="grid">
+<div class="card"><h3 style="margin-top:0">Hujjatlar ro'yxati</h3>
+{% if not result %}<p class="warn">Tekshirish uchun mahsulotni tanlang.</p>{% else %}
 <table>
 {% for d in product.documents %}
 {% set got = d in result.received %}{% set miss = d in result.missing %}
 {% set maybe = (result.maybe_missing | selectattr(0, "equalto", d) | list) %}
 <tr><td>{% if got %}<span class="ok">✓</span>{% elif miss %}<span class="bad">✗</span>{% elif maybe %}<span class="warn">?</span>{% else %}<span class="muted">–</span>{% endif %}</td>
 <td>{{ d.name("uz") }}<br><span class="muted">{{ d.name("ru") }}</span></td>
-<td class="muted">{% if d.when %}only if: {{ product.question(d.when, "en") }}{% endif %}</td></tr>
+<td class="muted">{% if not d.required %}ixtiyoriy{% elif d.when %}agar: {{ product.question(d.when, "uz") }}{% endif %}</td></tr>
 {% endfor %}</table>
 {% if product.questions %}<form method="post" action="/claims/{{ c.id }}/answers" style="margin-top:12px">
 {% for qid in product.questions %}<div>{{ product.question(qid, "uz") }}
-<select name="q_{{ qid }}"><option value="">not answered</option>
-<option value="yes" {{ "selected" if answers.get(qid) is true }}>yes</option>
-<option value="no" {{ "selected" if answers.get(qid) is false }}>no</option></select></div>{% endfor %}
-<button class="ghost" style="margin-top:6px">Save answers</button></form>{% endif %}
+<select name="q_{{ qid }}"><option value="">javob yo'q</option>
+<option value="yes" {{ "selected" if answers.get(qid) is true }}>ha</option>
+<option value="no" {{ "selected" if answers.get(qid) is false }}>yo'q</option></select></div>{% endfor %}
+<button class="ghost" style="margin-top:6px">Javoblarni saqlash</button></form>{% endif %}
 {% endif %}</div>
 
-<div class="card"><h3 style="margin-top:0">Reply the claimant would get now</h3>
-{% if reply_preview %}<pre>{{ reply_preview }}</pre>
-{% if c.channel == "email" %}<form method="post" action="/claims/{{ c.id }}/queue-reply" style="margin-top:8px"><button class="ghost">Put this reply in the outbox</button></form>{% endif %}
-{% else %}<p class="muted">No product yet.</p>{% endif %}</div>
+<div class="card">{% if profile %}<h3 style="margin-top:0">Mijoz ma'lumotlari</h3><table>
+{% for lab, v in profile %}<tr><td class="muted" style="width:140px">{{ lab }}</td><td>{{ v }}</td></tr>{% endfor %}</table>{% endif %}
+{% if reply_preview %}<h3>Mijoz hozir oladigan email javobi</h3><pre>{{ reply_preview }}</pre>
+<form method="post" action="/claims/{{ c.id }}/queue-reply" style="margin-top:8px"><button class="ghost">Javobni Outbox'ga qo'yish</button></form>{% endif %}
+{% if not profile and not reply_preview %}<p class="muted">Mijoz ma'lumotlari yo'q.</p>{% endif %}</div>
 </div>
 
-<div class="card"><h3 style="margin-top:0">Files</h3><table>
-<tr><th>File</th><th>Recognised as</th><th>Problems</th><th>Set type by hand</th></tr>
-{% for x in files %}<tr>
-<td><a href="/files/{{ x.f.id }}/download" target="_blank">{{ x.f.filename }}</a><br><span class="muted">{{ (x.f.size/1024)|round(1) }} KB{% if x.f.duplicate_of %} · duplicate{% endif %}</span></td>
-<td>{% for t in x.types %}<span class="pill">{{ product.document(t).name("uz") if product and product.document(t) else t }}</span> {% else %}<span class="warn">not recognised</span>{% endfor %}
-{% if x.f.set_by_staff %}<br><span class="muted">set by staff</span>{% elif x.f.classified_by == "gemini" %}<br><span class="muted">by AI (Gemini)</span>{% elif x.f.classified_by == "rules" %}<br><span class="muted">by keyword rules</span>{% endif %}
-{% if x.fields %}<br><span class="muted">{% for k, v in x.fields.items() %}{{ {"patient_name": "Patient", "document_date": "Date", "total_amount": "Amount", "currency": "Currency"}.get(k, k) }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</span>{% endif %}</td>
-<td class="bad">{{ x.problems|join(", ") }}</td>
-<td>{% if product %}<form method="post" action="/files/{{ x.f.id }}/types">
+<div class="card"><h3 style="margin-top:0">Yuborilgan fayllar ({{ files|length }})</h3>
+{% for x in files %}<div style="border-top:1px solid var(--line);padding:12px 0">
+<div style="display:flex;gap:16px;flex-wrap:wrap">
+<div style="flex:1 1 420px">
+{% set url = "/files/%d/download" % x.f.id %}{% set mime = (x.f.mime or "")|lower %}{% set fname = x.f.filename|lower %}
+{% if x.f.path and (mime.startswith("image/") or fname.endswith((".jpg",".jpeg",".png",".webp"))) %}<a href="{{ url }}" target="_blank"><img class="preview" src="{{ url }}" alt="{{ x.f.filename }}" loading="lazy"></a>
+{% elif x.f.path and (mime == "application/pdf" or fname.endswith(".pdf")) %}<iframe class="preview" src="{{ url }}" style="width:100%;height:420px" loading="lazy"></iframe>
+{% elif x.f.path %}<span class="muted">Ko'rib bo'lmaydigan fayl turi.</span>{% else %}<span class="bad">Fayl saqlanmagan.</span>{% endif %}
+</div>
+<div style="flex:1 1 280px">
+<b>{% if x.f.path %}<a href="{{ url }}" target="_blank">{{ x.f.filename }}</a>{% else %}{{ x.f.filename }}{% endif %}</b><br>
+<span class="muted">{{ (x.f.size/1024)|round(1) }} KB · {{ x.f.created_at }}{% if x.f.duplicate_of %} · takroriy{% endif %}</span><br>
+{% for t in x.types %}<span class="pill">{{ product.document(t).name("uz") if product and product.document(t) else t }}</span> {% else %}<span class="warn">aniqlanmadi</span>{% endfor %}
+{% if x.f.set_by_staff %}<br><span class="muted">xodim belgilagan</span>{% elif x.f.classified_by == "gemini" %}<br><span class="muted">AI (Gemini) aniqlagan</span>{% elif x.f.classified_by == "rules" %}<br><span class="muted">kalit so'zlar bo'yicha</span>{% endif %}
+{% if x.problems %}<div class="bad">{{ x.problems|join(", ") }}</div>{% endif %}
+{% if product %}<form method="post" action="/files/{{ x.f.id }}/types" style="margin-top:6px">
 <select name="types" multiple size="3">{% for d in product.documents %}<option value="{{ d.id }}" {{ "selected" if d.id in x.types }}>{{ d.name("uz") }}</option>{% endfor %}</select>
-<button class="ghost">Save</button></form>{% endif %}</td></tr>
-{% else %}<tr><td colspan="4" class="muted">No files.</td></tr>{% endfor %}
-</table></div>
+<button class="ghost">Turini saqlash</button></form>{% endif %}
+</div></div></div>
+{% else %}<p class="muted">Fayllar yo'q.</p>{% endfor %}</div>
 
-<div class="card"><h3 style="margin-top:0">Messages</h3><table>
-{% for m in messages %}<tr><td class="muted" style="white-space:nowrap">{{ m.created_at }}<br>{{ "→ out" if m.direction=="out" else "← in" }} · {{ m.status }}</td>
-<td><b>{{ m.subject or "" }}</b><pre>{{ (m.body or "")[:1500] }}</pre>{% if m.error %}<div class="bad">{{ m.error }}</div>{% endif %}</td></tr>
-{% else %}<tr><td class="muted">No messages.</td></tr>{% endfor %}</table></div>
+<div class="card"><h3 style="margin-top:0">Xabarlar</h3><table>
+{% for m in messages %}<tr><td class="muted" style="white-space:nowrap">{{ m.created_at }}<br>{{ "→ mijozga" if m.direction=="out" else "← mijozdan" }} · {{ m.status }}{% if m.subject == "chat" %} · chat{% endif %}</td>
+<td>{% if m.subject and m.subject != "chat" %}<b>{{ m.subject }}</b>{% endif %}<pre>{{ (m.body or "")[:1500] }}</pre>{% if m.error %}<div class="bad">{{ m.error }}</div>{% endif %}</td></tr>
+{% else %}<tr><td class="muted">Xabarlar yo'q.</td></tr>{% endfor %}</table></div>
 {% endblock %}

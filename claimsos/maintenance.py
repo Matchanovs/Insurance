@@ -35,6 +35,9 @@ def purge_files(store: Store, channel: str) -> tuple[int, int]:
     with store.tx():
         for c in claims:
             removed_rows += store._conn.execute("DELETE FROM files WHERE claim_id=?", (c["id"],)).rowcount
+            # values read from those files go too
+            store._conn.execute("DELETE FROM claim_items WHERE claim_id=?", (c["id"],))
+            store._conn.execute("DELETE FROM claim_data WHERE claim_id=?", (c["id"],))
         if channel == "telegram":
             store._conn.execute("UPDATE tg_state SET pending='{}'")
     for c in claims:
@@ -50,6 +53,9 @@ def purge_files(store: Store, channel: str) -> tuple[int, int]:
 
 def run(store: Store) -> None:
     try:
+        # a restart stops any document reading that was under way
+        with store.tx() as c:
+            c.execute("UPDATE claim_data SET state='failed', error='restarted' WHERE state='running'")
         log.info("storage: %s", summary(store))
         label = os.environ.get("PURGE_UPLOADED_FILES", "").strip()
         if not label:

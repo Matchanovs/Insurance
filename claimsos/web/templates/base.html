@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ company }} · ClaimsOS</title>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1d2433;--muted:#667085;--line:#e4e7ec;--ok:#067647;--bad:#b42318;--warn:#b54708;--accent:#1849a9}
@@ -13,6 +13,12 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase}
 .pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#eef2f6}
 .ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.muted{color:var(--muted)}
 .s-collecting{background:#fef0c7}.s-complete{background:#dcfae6}.s-in_review{background:#d1e9ff}.s-closed{background:#eaecf0}
+.s-needs_docs{background:#fde2d2}.s-rejected,.s-pay_denied{background:#fee4e2}.s-accepted{background:#d1e9ff}.s-approved{background:#dcfae6}.s-partial{background:#fef0c7}.s-paid{background:#c7f0d8}
+header a.on{opacity:1;font-weight:600;border-bottom:2px solid #fff}input[type=text],input:not([type]){padding:5px 7px;border:1px solid var(--line);border-radius:6px}
+.chatbox{max-height:60vh;overflow:auto;display:flex;flex-direction:column;gap:8px}.bubble{max-width:75%;padding:8px 10px;border-radius:10px;white-space:pre-wrap}
+.b-in{background:#f2f4f7;align-self:flex-start}.b-out{background:#d1e9ff;align-self:flex-end}.b-staff{background:#1849a9;color:#fff;align-self:flex-end}
+.flash{background:#ecfdf3;border:1px solid #abefc6;padding:10px 14px;border-radius:8px;margin-bottom:16px}.preview{max-width:100%;max-height:420px;border:1px solid var(--line);border-radius:6px}
+td input{width:100%}
 button,select,input,textarea{font:inherit}button{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer}
 button.ghost{background:#eef2f6;color:var(--ink)}textarea{width:100%;min-height:220px;padding:8px;border:1px solid var(--line);border-radius:6px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:800px){.grid{grid-template-columns:1fr}}
@@ -20,9 +26,10 @@ button.ghost{background:#eef2f6;color:var(--ink)}textarea{width:100%;min-height:
 pre{white-space:pre-wrap;background:#f9fafb;border:1px solid var(--line);padding:10px;border-radius:6px;margin:0}
 a{color:var(--accent)}
 </style></head><body>
-<header><b>ClaimsOS</b><a href="/">Claims</a><a href="/outbox">Outbox</a><a href="/checklists">Checklists</a>
-<span class="muted" style="margin-left:auto;color:#cfd4dc">{{ company }} · email {{ "on" if email_on else "off" }} · Telegram {{ "on" if telegram_on else "off" }}</span></header>
+<header><b>ClaimsOS</b><a href="/">1. Kelib tushgan arizalar</a><a href="/accepted">2. Qabul qilinganlar</a><a href="/chat">Chat</a><a href="/outbox">Outbox</a><a href="/checklists">Hujjatlar ro'yxati</a>
+<span class="muted" style="margin-left:auto;color:#cfd4dc">{{ company }} · email {{ "yoniq" if email_on else "o'chiq" }} · Telegram {{ "yoniq" if telegram_on else "o'chiq" }}</span></header>
 <main>
-{% if not auto_reply %}<div class="banner">Email replies are <b>not sent automatically</b> (EMAIL_AUTO_REPLY is off). They wait in the <a href="/outbox">Outbox</a> until someone presses Send.</div>{% endif %}
+{% if not auto_reply %}<div class="banner">Email javoblari <b>avtomatik yuborilmaydi</b> (EMAIL_AUTO_REPLY o'chiq). Ular <a href="/outbox">Outbox</a>da Send bosilguncha turadi.</div>{% endif %}
+{% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
 {% block body %}{% endblock %}
 </main></body></html>

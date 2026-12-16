@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block body %}
+<div class="grid" style="grid-template-columns:300px 1fr">
+<div class="card" style="padding:0"><div style="padding:12px 16px"><b>Bot mijozlari</b></div>
+{% for ch in chats %}<a href="/chat/{{ ch.address }}" style="display:block;padding:10px 16px;border-top:1px solid var(--line);text-decoration:none;color:inherit;{{ 'background:#eef4ff' if ch.address == current }}">
+<b>{{ ch.name or "Ismsiz" }}</b>{% if ch.last and ch.last.direction == "in" and ch.last.subject == "chat" %} <span class="pill s-needs_docs">yangi xabar</span>{% endif %}<br>
+<span class="muted">{{ ch.phone or "" }} · {{ ch.claims }} ta ariza</span>
+{% if ch.last %}<br><span class="muted">{{ (ch.last.body or "")[:60] }}</span>{% endif %}</a>
+{% else %}<p class="muted" style="padding:0 16px 12px">Botda ro'yxatdan o'tgan mijozlar yo'q.</p>{% endfor %}</div>
+
+<div class="card">{% if not current %}<p class="muted">Chap tomondan mijozni tanlang.</p>{% else %}
+<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><h3 style="margin:0">{{ profile.full_name or "Mijoz" }}</h3>
+<span class="muted">{{ profile.phone or "" }}</span>
+{% for cl in claims[:5] %}<a class="pill s-{{ cl.status }}" href="/claims/{{ cl.id }}">{{ cl.ref }} · {{ status_label(cl.status) }}</a>{% endfor %}</div>
+<div class="chatbox">
+{% for m in conversation %}
+<div class="bubble {{ 'b-in' if m.direction == 'in' else ('b-staff' if m.subject == 'chat' else 'b-out') }}">
+<div style="font-size:11px;opacity:.75">{% if m.direction == "in" %}Mijoz{% elif m.subject == "chat" %}Xodim{% else %}Bot{% endif %} · {{ m.created_at }}{% if m.ref %} · {{ m.ref }}{% endif %}{% if m.status == "failed" %} · yuborilmadi{% endif %}</div>
+{{ (m.body or "")[:3000] }}{% if m.error %}<div style="font-size:12px">{{ m.error }}</div>{% endif %}</div>
+{% else %}<p class="muted">Hali xabarlar yo'q.</p>{% endfor %}
+<span id="oxiri"></span></div>
+<form method="post" action="/chat/{{ current }}" style="margin-top:12px">
+<textarea name="text" required style="min-height:80px" placeholder="Mijozga xabar yozing. U botda «Apex Life Insurance xodimi» nomidan boradi."></textarea>
+<button>Yuborish</button></form>
+<p class="muted">Mijozning javobi shu yerda ko'rinadi. Yangi xabarlarni ko'rish uchun sahifani yangilang.</p>
+{% endif %}</div></div>
+{% endblock %}

@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
+from .. import statuses as st
 from ..products import for_channel
 from ..replies import problem_text
 from ..service import ClaimsService
@@ -206,6 +207,11 @@ UI.update({
     "left_none": {"uz": "Barcha majburiy hujjatlar yuklandi. Arizani yuborish uchun «Tekshirish va yuborish» tugmasini bosing.",
                   "ru": "Все обязательные документы загружены. Чтобы отправить заявление, нажмите «Проверить и отправить».",
                   "en": "All required documents are uploaded. To submit the claim, press \"Review and submit\"."},
+    "staff_note": {"uz": "<b>Xodim izohi:</b> {note}", "ru": "<b>Комментарий сотрудника:</b> {note}",
+                   "en": "<b>Note from our staff:</b> {note}"},
+    "chat_received": {"uz": "Xabaringiz xodimlarimizga yetkazildi. Tez orada javob beramiz.",
+                      "ru": "Ваше сообщение передано нашим сотрудникам. Мы скоро ответим.",
+                      "en": "Your message has been passed to our staff. We will reply soon."},
     "review": {"uz": "<b>Arizani yuborishdan oldin ma'lumotlarni tekshiring:</b>\n\nAriza beruvchi: <b>{name}</b>\nPolis raqami: <b>{policy}</b>\n\n<b>Yuklangan hujjatlar:</b>",
                "ru": "<b>Проверьте данные перед отправкой заявления:</b>\n\nЗаявитель: <b>{name}</b>\nНомер полиса: <b>{policy}</b>\n\n<b>Загруженные документы:</b>",
                "en": "<b>Please check the details before submitting:</b>\n\nApplicant: <b>{name}</b>\nPolicy number: <b>{policy}</b>\n\n<b>Uploaded documents:</b>"},
@@ -233,10 +239,6 @@ UI.update({
     "status_line": {"uz": "Murojaat raqami: <b>{ref}</b>\nPolis raqami: {policy}\nHolati: <b>{status}</b>",
                     "ru": "Номер обращения: <b>{ref}</b>\nНомер полиса: {policy}\nСтатус: <b>{status}</b>",
                     "en": "Reference number: <b>{ref}</b>\nPolicy number: {policy}\nStatus: <b>{status}</b>"},
-    "st_collecting": {"uz": "Hujjatlar yig'ilmoqda, hali yuborilmagan", "ru": "Сбор документов, ещё не отправлено",
-                      "en": "Collecting documents, not submitted yet"},
-    "st_in_review": {"uz": "Ko'rib chiqilmoqda", "ru": "На рассмотрении", "en": "Under review"},
-    "st_closed": {"uz": "Yakunlangan", "ru": "Завершено", "en": "Closed"},
     "already_sent": {"uz": "Bu ariza allaqachon yuborilgan.", "ru": "Это заявление уже отправлено.", "en": "This claim has already been submitted."},
     "no_open_claim": {"uz": "Hujjat yuborish uchun avval ariza oching.", "ru": "Чтобы отправить документы, сначала откройте заявление.",
                       "en": "To send documents, please open a claim first."},
@@ -533,6 +535,11 @@ class TelegramFlow:
             return self._claim_started(chat_id, claim_id, policy, lang, hint)
         if not self.registered(chat_id):
             return self._resume(chat_id, hint)
+        if (text or "").strip():
+            # a message to the company: staff read and answer it in the dashboard's chat
+            last = self.store.latest_claim_for("telegram", chat_id)
+            self.svc.log_incoming(last["id"] if last else None, "telegram", chat_id, "chat", text.strip()[:4000], None)
+            return [Out(self.ui("chat_received", lang), self._menu_button(lang))]
         return self.menu(chat_id, hint)
 
     def phone(self, chat_id: str, hint: str | None, number: str, own: bool) -> list[Out]:
@@ -628,7 +635,7 @@ class TelegramFlow:
 
     def _claim_started(self, chat_id: str, claim_id: int | None, policy: str, lang: str, hint: str | None) -> list[Out]:
         claim = self.store.claim(claim_id) if claim_id else None
-        if not claim or claim["contact"] != chat_id or claim["status"] not in ("collecting", "complete"):
+        if not claim or claim["contact"] != chat_id or claim["status"] not in st.FILLABLE:
             return self.new(chat_id, hint)
         if not claim["product_id"]:
             self.svc.set_product(claim["id"], self.product_id)
@@ -659,7 +666,7 @@ class TelegramFlow:
 
     def continue_claim(self, chat_id: str, claim_id: int, hint: str | None = None) -> list[Out]:
         claim = self.store.claim(claim_id)
-        if not claim or claim["contact"] != chat_id or claim["status"] not in ("collecting", "complete"):
+        if not claim or claim["contact"] != chat_id or claim["status"] not in st.FILLABLE:
             return self.claim_menu(chat_id, hint)
         self.store.tg_set(chat_id, claim["id"])
         return self.review(chat_id, hint)
@@ -668,7 +675,7 @@ class TelegramFlow:
         """The claim this chat is filling in (not yet submitted), if any."""
         claim_id, _ = self.store.tg_get(chat_id)
         claim = self.store.claim(claim_id) if claim_id else None
-        if claim is None or claim["contact"] != chat_id or claim["status"] not in ("collecting", "complete"):
+        if claim is None or claim["contact"] != chat_id or claim["status"] not in st.FILLABLE:
             claim = self.store.open_claim_for("telegram", chat_id)
         return claim
 
@@ -760,7 +767,7 @@ class TelegramFlow:
         claim = self.store.claim(f["claim_id"]) if f else None
         if not claim or claim["contact"] != chat_id:
             return []
-        if claim["status"] not in ("collecting", "complete"):
+        if claim["status"] not in st.FILLABLE:
             return [Out(self.ui("already_sent", lang), self._menu_button(lang))]
         product = self.svc.product(claim)
         if doc_id == "-" or product is None or product.document(doc_id) is None:
@@ -808,6 +815,8 @@ class TelegramFlow:
         else:
             notes.append(self.ui("review_ok", lang))
             buttons = [[(UI["btn_submit"][lang], f"sub:{claim['id']}")], [(UI["btn_add_more"][lang], "add")]]
+        if claim["status"] == "needs_docs" and claim["staff_note"]:
+            notes.insert(0, self.ui("staff_note", lang, note=claim["staff_note"]))
         lines += [""] + notes
         return [Out("\n".join(lines), buttons)]
 
@@ -823,7 +832,7 @@ class TelegramFlow:
         claim = self.store.claim(claim_id)
         if not claim or claim["contact"] != chat_id:
             return self.menu(chat_id, hint)
-        if claim["status"] not in ("collecting", "complete"):
+        if claim["status"] not in st.FILLABLE:
             return [Out(self.ui("already_sent", lang) + "\n\n" + self._status_text(claim, lang), self._menu_button(lang))]
         result = self.svc.check(claim["id"])
         if result is None or result.missing:
@@ -841,8 +850,8 @@ class TelegramFlow:
         return [Out(text, self._menu_button(lang))]
 
     def _status_text(self, claim, lang: str) -> str:
-        key = {"collecting": "st_collecting", "complete": "st_collecting", "in_review": "st_in_review"}.get(claim["status"], "st_closed")
-        return self.ui("status_line", lang, ref=claim["ref"], policy=claim["policy_no"] or "—", status=UI[key][lang])
+        return self.ui("status_line", lang, ref=claim["ref"], policy=claim["policy_no"] or "—",
+                       status=st.client_label(claim["status"], lang))
 
     def status(self, chat_id: str, hint: str | None = None) -> list[Out]:
         """"My claim status": the unsent claim's review, else the last claim's status."""

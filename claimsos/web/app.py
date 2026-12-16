@@ -6,17 +6,54 @@ from __future__ import annotations
 import json
 import secrets
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
-from ..service import ClaimsService
+from .. import statuses as st
+from ..service import FIELD_ORDER, ClaimsService
+from . import excel
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-STATUSES = ["collecting", "complete", "in_review", "closed"]
+TEMPLATES.env.globals.update(status_label=st.label)
+STATUSES = st.ALL
+FIELD_LABELS = {
+    "patient_name": "F.I.Sh.", "policy_no": "Polis raqami", "clinic": "Klinika", "diagnosis": "Tashxis",
+    "icd10": "MKB-10", "service_date": "Xizmat sanasi", "receipt_no": "Chek raqami",
+    "payment_date": "To'lov sanasi", "total_amount": "Chek bo'yicha summa", "currency": "Valyuta",
+}
+FLASH = {
+    "sent": "Mijozga bot orqali yuborildi.", "outbox": "Xabar Outbox'ga qo'yildi (email).",
+    "not sent": "Holat o'zgardi, mijozga xabar yuborilmadi.", "saved": "Saqlandi.",
+    "extract": "Hujjatlar qayta o'qilmoqda. Bir necha soniyadan so'ng sahifani yangilang.",
+    "no_gemini": "Gemini o'chiq, hujjatlarni avtomatik o'qib bo'lmaydi.",
+}
+TG_PROFILE_LABELS = [("full_name", "F.I.Sh."), ("phone", "Telefon"), ("pinfl", "JShShIR"),
+                     ("passport", "Pasport"), ("birth_date", "Tug'ilgan sana")]
+
+
+def _mask(v, keep: int = 4) -> str:
+    v = str(v or "")
+    return v if len(v) <= keep else "•" * (len(v) - keep) + v[-keep:]
+
+
+def _num(v):
+    v = (v or "").strip().replace(" ", "").replace("\u00a0", "").replace(",", ".")
+    if not v:
+        return None
+    try:
+        return float(v)
+    except ValueError:
+        raise HTTPException(400, f"Raqam emas: {v}")
+
+
+def _flash(result: str) -> str:
+    if result.startswith("failed"):
+        return "Mijozga yuborilmadi: " + result.split(":", 1)[-1].strip()
+    return FLASH.get(result, result)
 MAX_TEMPLATE_BYTES = 10 * 1024 * 1024
 
 
@@ -49,21 +86,50 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
     def health():
         return "ok"
 
-    @app.get("/", response_class=HTMLResponse)
-    def index(request: Request, status: str | None = None, _=Depends(auth)):
-        claims = store.list_claims(status if status in STATUSES else None)
+    def claim_rows(claims, with_data=False):
         rows = []
         for c in claims:
             p = service.product(c)
-            res = service.check(c["id"]) if p else None
-            rows.append({"c": c, "product": p.name("uz") if p else "—",
-                         "missing": len(res.missing) + len(res.maybe_missing) if res else None,
-                         "files": len(store.files(c["id"]))})
-        return render(request, "index.html", rows=rows, stats=store.stats(), status=status,
-                      statuses=STATUSES, outbox=len(store.outbox()))
+            res = service.check(c["id"]) if p and c["status"] in st.FILLABLE + ("in_review",) else None
+            row = {"c": store.claim(c["id"]), "product": p.name("uz") if p else "—",
+                   "missing": len(res.missing) + len(res.maybe_missing) if res else None,
+                   "files": len(store.files(c["id"]))}
+            if with_data:
+                d = store.claim_data(c["id"])
+                row["data"] = d
+                row["items_total"] = sum(i["amount"] or 0 for i in store.items(c["id"]))
+            rows.append(row)
+        return rows
+
+    def counts(statuses):
+        stats = store.stats()
+        return {x: stats.get(x, 0) for x in statuses}
+
+    @app.get("/", response_class=HTMLResponse)
+    def index(request: Request, status: str | None = None, _=Depends(auth)):
+        if status not in st.PART1:
+            status = None
+        claims = store.list_claims(status) if status else store.list_claims(statuses=st.PART1)
+        return render(request, "index.html", rows=claim_rows(claims), counts=counts(st.PART1), status=status,
+                      statuses=st.PART1, outbox=len(store.outbox()))
+
+    @app.get("/accepted", response_class=HTMLResponse)
+    def accepted(request: Request, status: str | None = None, _=Depends(auth)):
+        if status not in st.PART2:
+            status = None
+        claims = store.list_claims(status) if status else store.list_claims(statuses=st.PART2)
+        return render(request, "accepted.html", rows=claim_rows(claims, with_data=True), counts=counts(st.PART2),
+                      status=status, statuses=st.PART2)
+
+    @app.get("/accepted/export.xlsx")
+    def export_all(status: str | None = None, _=Depends(auth)):
+        claims = store.list_claims(status) if status in st.PART2 else store.list_claims(statuses=st.PART2, limit=5000)
+        data = excel.claims_workbook(store, claims, FIELD_ORDER, FIELD_LABELS)
+        return Response(data, media_type=excel.MIME,
+                        headers={"Content-Disposition": 'attachment; filename="qabul-qilinganlar.xlsx"'})
 
     @app.get("/claims/{claim_id}", response_class=HTMLResponse)
-    def claim_page(request: Request, claim_id: int, _=Depends(auth)):
+    def claim_page(request: Request, claim_id: int, msg: str | None = None, _=Depends(auth)):
         c = store.claim(claim_id)
         if not c:
             raise HTTPException(404)
@@ -74,10 +140,27 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
             files.append({"f": f, "types": json.loads(f["doc_types"]), "auto": json.loads(f["auto_doc_types"]),
                           "problems": json.loads(f["problems"]),
                           "fields": {k: v for k, v in json.loads(f["ai_fields"] or "{}").items() if v}})
-        reply_preview = service.reply_for(claim_id, c["channel"]) if p else None
-        return render(request, "claim.html", c=store.claim(claim_id), product=p, products=service.products,
+        reply_preview = service.reply_for(claim_id, "email") if p and c["channel"] == "email" else None
+        profile = []
+        if c["channel"] == "telegram":
+            prof = store.tg_profile(c["contact"])
+            for key, lab in TG_PROFILE_LABELS:
+                v = prof.get(key)
+                if v:
+                    profile.append((lab, _mask(v) if key in ("pinfl", "passport") else v))
+            if prof.get("resident") is not None:
+                profile.append(("Rezident", "ha" if prof["resident"] else "yo'q"))
+        c = store.claim(claim_id)
+        part = st.part_of(c["status"])
+        items = store.items(claim_id)
+        file_names = {f["id"]: f["filename"] for f in store.files(claim_id)}
+        return render(request, "claim.html", c=c, product=p, products=service.products,
                       result=result, files=files, messages=store.messages(claim_id),
-                      answers=store.answers(c), statuses=STATUSES, reply_preview=reply_preview)
+                      answers=store.answers(c), reply_preview=reply_preview, part=part,
+                      part1=st.PART1, part2=st.PART2, profile=profile, flash=msg,
+                      data=store.claim_data(claim_id), field_order=FIELD_ORDER, field_labels=FIELD_LABELS,
+                      items=items, items_total=sum(i["amount"] or 0 for i in items), file_names=file_names,
+                      gemini_on=service.gemini is not None)
 
     @app.post("/claims/{claim_id}/product")
     def set_product(claim_id: int, product_id: str = Form(...), _=Depends(auth)):
@@ -87,11 +170,98 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
         return RedirectResponse(f"/claims/{claim_id}", 303)
 
     @app.post("/claims/{claim_id}/status")
-    def set_status(claim_id: int, status: str = Form(...), _=Depends(auth)):
-        if status not in STATUSES:
+    def set_status(claim_id: int, status: str = Form(...), note: str = Form(""), notify: str | None = Form(None),
+                   _=Depends(auth)):
+        if status not in STATUSES or not store.claim(claim_id):
             raise HTTPException(400)
-        store.update_claim(claim_id, status=status)
-        return RedirectResponse(f"/claims/{claim_id}", 303)
+        if status == "needs_docs" and not note.strip():
+            raise HTTPException(400, "Kamchilikni yozing: mijozga nima yetishmayotganini.")
+        result = service.set_status(claim_id, status, note, notify=bool(notify))
+        return RedirectResponse(f"/claims/{claim_id}?msg={quote(_flash(result))}", 303)
+
+    @app.post("/claims/{claim_id}/data")
+    async def save_data(request: Request, claim_id: int, _=Depends(auth)):
+        if not store.claim(claim_id):
+            raise HTTPException(404)
+        form = await request.form()
+        d = store.claim_data(claim_id)
+        fields, edited = dict(d["fields"]), set(d["edited"])
+        for key in FIELD_ORDER:
+            if f"f_{key}" not in form:
+                continue
+            raw = str(form.get(f"f_{key}") or "").strip()
+            value = _num(raw) if key == "total_amount" else raw
+            if value in (None, ""):
+                if key in fields:
+                    fields.pop(key)
+                    edited.add(key)
+            elif fields.get(key) != value:
+                fields[key] = value
+                edited.add(key)
+        store.set_claim_data(claim_id, fields=fields, edited=sorted(edited))
+        return RedirectResponse(f"/claims/{claim_id}?msg={quote(FLASH['saved'])}#jadval", 303)
+
+    @app.post("/claims/{claim_id}/items")
+    def add_item(claim_id: int, name: str = Form(...), quantity: str = Form(""), unit_price: str = Form(""),
+                 amount: str = Form(""), _=Depends(auth)):
+        if not store.claim(claim_id) or not name.strip():
+            raise HTTPException(400)
+        q, u, a = _num(quantity), _num(unit_price), _num(amount)
+        if a is None and q is not None and u is not None:
+            a = round(q * u, 2)
+        store.add_item(claim_id, name.strip(), q, u, a, source="staff")
+        return RedirectResponse(f"/claims/{claim_id}#jadval", 303)
+
+    @app.post("/items/{item_id}")
+    def edit_item(item_id: int, action: str = Form("save"), name: str = Form(""), quantity: str = Form(""),
+                  unit_price: str = Form(""), amount: str = Form(""), _=Depends(auth)):
+        it = store.item(item_id)
+        if not it:
+            raise HTTPException(404)
+        if action == "delete":
+            store.delete_item(item_id)
+        else:
+            store.update_item(item_id, name=name.strip() or it["name"], quantity=_num(quantity),
+                              unit_price=_num(unit_price), amount=_num(amount), source="staff")
+        return RedirectResponse(f"/claims/{it['claim_id']}#jadval", 303)
+
+    @app.post("/claims/{claim_id}/extract")
+    def rerun_extract(claim_id: int, _=Depends(auth)):
+        if not store.claim(claim_id):
+            raise HTTPException(404)
+        ok = service.start_extraction(claim_id)
+        return RedirectResponse(f"/claims/{claim_id}?msg={quote(FLASH['extract'] if ok else FLASH['no_gemini'] if service.gemini is None else 'Hujjatlar hozir o‘qilmoqda.')}#jadval", 303)
+
+    @app.get("/claims/{claim_id}/export.xlsx")
+    def export_one(claim_id: int, _=Depends(auth)):
+        c = store.claim(claim_id)
+        if not c:
+            raise HTTPException(404)
+        data = excel.claims_workbook(store, [c], FIELD_ORDER, FIELD_LABELS)
+        return Response(data, media_type=excel.MIME,
+                        headers={"Content-Disposition": f'attachment; filename="{c["ref"]}.xlsx"'})
+
+    # ---- chat with Telegram customers ---------------------------------------------------
+    @app.get("/chat", response_class=HTMLResponse)
+    def chat_list(request: Request, _=Depends(auth)):
+        return render(request, "chat.html", chats=store.chats("telegram"), current=None)
+
+    @app.get("/chat/{address}", response_class=HTMLResponse)
+    def chat_page(request: Request, address: str, msg: str | None = None, _=Depends(auth)):
+        prof = store.tg_profile(address)
+        if not prof:
+            raise HTTPException(404)
+        claims = store.q("SELECT * FROM claims WHERE channel='telegram' AND contact=? ORDER BY id DESC", address)
+        return render(request, "chat.html", chats=store.chats("telegram"), current=address, profile=prof,
+                      conversation=store.conversation("telegram", address), claims=claims, flash=msg)
+
+    @app.post("/chat/{address}")
+    def chat_send(address: str, text: str = Form(...), _=Depends(auth)):
+        if not store.tg_profile(address) or not text.strip():
+            raise HTTPException(400)
+        result = service.send_chat("telegram", address, text[:3500])
+        note = "" if result == "sent" else f"?msg={quote(_flash(result))}"
+        return RedirectResponse(f"/chat/{address}{note}#oxiri", 303)
 
     @app.post("/claims/{claim_id}/answers")
     async def set_answers(request: Request, claim_id: int, _=Depends(auth)):
