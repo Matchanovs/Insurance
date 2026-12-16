@@ -14,6 +14,7 @@ Every message goes out in the chat's one language.
 """
 from __future__ import annotations
 
+import html
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -26,61 +27,70 @@ LANG_NAMES = {"uz": "🇺🇿 O'zbekcha", "ru": "🇷🇺 Русский", "en":
 AUTO_PHOTO_NAME = re.compile(r"^photo_[A-Za-z0-9_-]+\.jpg$")
 
 UI = {
-    "pick_lang": {"uz": "Tilni tanlang:", "ru": "Выберите язык:", "en": "Choose a language:"},
-    "welcome": {"uz": "Assalomu alaykum! Bu yerda sug'urta to'lovi uchun hujjatlarni topshirasiz.\n\nQaysi sug'urta bo'yicha murojaat qilyapsiz?",
-                "ru": "Здравствуйте! Здесь можно подать документы на страховую выплату.\n\nПо какой страховке вы обращаетесь?",
-                "en": "Hello! Here you can send the documents for an insurance claim.\n\nWhich insurance is your claim for?"},
-    "continue": {"uz": "Sizda ochiq murojaat bor: {ref}. Shuni davom ettiramizmi?",
-                 "ru": "У вас есть открытое обращение {ref}. Продолжим его?",
-                 "en": "You have an open claim, {ref}. Shall we continue it?"},
+    "pick_lang": {"uz": "Tilni tanlang", "ru": "Выберите язык", "en": "Choose a language"},
+    "welcome": {"uz": "<b>{company}</b>\nHurmatli mijoz, assalomu alaykum!\nSug'urta to'lovi bo'yicha hujjatlaringiz shu yerda qabul qilinadi.\n\nQaysi sug'urta turi bo'yicha murojaat qilyapsiz?",
+                "ru": "<b>{company}</b>\nУважаемый клиент, здравствуйте!\nЗдесь принимаются документы для страховой выплаты.\n\nПо какому виду страхования вы обращаетесь?",
+                "en": "<b>{company}</b>\nDear customer, welcome.\nThis is where we receive the documents for your insurance claim.\n\nWhich insurance is your claim for?"},
+    "continue": {"uz": "Sizda yakunlanmagan murojaat bor: <b>{ref}</b>.\nUni davom ettirishni yoki yangi murojaat ochishni tanlang.",
+                 "ru": "У вас есть незавершённое обращение <b>{ref}</b>.\nВыберите: продолжить его или открыть новое.",
+                 "en": "You have an unfinished claim, <b>{ref}</b>.\nPlease choose whether to continue it or open a new one."},
     "btn_continue": {"uz": "Davom ettirish", "ru": "Продолжить", "en": "Continue"},
     "btn_new": {"uz": "Yangi murojaat", "ru": "Новое обращение", "en": "New claim"},
-    "btn_check": {"uz": "📋 Nima yetishmaydi?", "ru": "📋 Чего не хватает?", "en": "📋 What's missing?"},
+    "btn_check": {"uz": "Hujjatlar holati", "ru": "Статус документов", "en": "Document status"},
     "btn_yes": {"uz": "Ha", "ru": "Да", "en": "Yes"},
     "btn_no": {"uz": "Yo'q", "ru": "Нет", "en": "No"},
     "btn_other": {"uz": "Boshqa hujjat", "ru": "Другой документ", "en": "Another document"},
-    "started": {"uz": "Murojaat raqami: {ref}\n\nQuyidagi hujjatlarni rasm yoki PDF qilib yuboring, bittadan yoki bir nechtasini birga:",
-                "ru": "Номер обращения: {ref}\n\nПришлите эти документы фото или PDF, по одному или сразу несколько:",
-                "en": "Claim number: {ref}\n\nSend these documents as photos or PDF files, one at a time or several together:"},
-    "started_tail": {"uz": "Har bir faylni tekshirib, nima qabul qilinganini aytaman.",
-                     "ru": "Я проверю каждый файл и напишу, что получено.",
-                     "en": "I'll check each file and tell you what I received."},
-    "if_needed": {"uz": "kerak bo'lsa", "ru": "если требуется", "en": "if needed"},
-    "got": {"uz": "✅ Qabul qilindi: {name}", "ru": "✅ Получено: {name}", "en": "✅ Received: {name}"},
-    "got_but": {"uz": "✅ Qabul qilindi: {name}, lekin {reason}.", "ru": "✅ Получено: {name}, но {reason}.",
-                "en": "✅ Received: {name}, but {reason}."},
-    "dup": {"uz": "↩️ Bu fayl avval yuborilgan", "ru": "↩️ Этот файл уже был отправлен", "en": "↩️ You already sent this file"},
-    "bad": {"uz": "⚠️ {reason}. Iltimos, qayta yuboring.", "ru": "⚠️ {reason}. Пожалуйста, пришлите ещё раз.",
-            "en": "⚠️ {reason}. Please send it again."},
-    "unknown": {"uz": "❓ Qaysi hujjatligini aniqlay olmadim", "ru": "❓ Не удалось определить документ",
-                "en": "❓ I couldn't tell which document this is"},
-    "what_is": {"uz": "❓ Bu qaysi hujjat? Aniqlay olmadim, ro'yxatdan tanlang:",
-                "ru": "❓ Что это за документ? Не удалось определить, выберите из списка:",
-                "en": "❓ Which document is this? I couldn't tell, please pick it from the list:"},
-    "what_is_named": {"uz": "❓ \"{file}\" qaysi hujjat? Ro'yxatdan tanlang:",
-                      "ru": "❓ Что за документ «{file}»? Выберите из списка:",
-                      "en": "❓ Which document is \"{file}\"? Please pick it from the list:"},
+    "started": {"uz": "Murojaatingiz ro'yxatga olindi.\nMurojaat raqami: <b>{ref}</b>\n\n<b>Kerakli hujjatlar:</b>",
+                "ru": "Ваше обращение зарегистрировано.\nНомер обращения: <b>{ref}</b>\n\n<b>Необходимые документы:</b>",
+                "en": "Your claim has been registered.\nClaim number: <b>{ref}</b>\n\n<b>Documents we need:</b>"},
+    "started_tail": {"uz": "Hujjatlarni rasm yoki PDF ko'rinishida yuboring, bittadan yoki bir nechtasini birga. Har birini tekshirib, natijasini shu yerda yozamiz.",
+                     "ru": "Отправьте документы фото или PDF, по одному или сразу несколько. Мы проверим каждый и сообщим результат здесь.",
+                     "en": "Send the documents as photos or PDF files, one at a time or several together. We'll check each one and let you know here."},
+    "if_needed": {"uz": "kerak bo'lsa", "ru": "при необходимости", "en": "if applicable"},
+    "got": {"uz": "{name} qabul qilindi", "ru": "{name}: принято", "en": "{name}: received"},
+    "got_but": {"uz": "{name} qabul qilindi, ammo {reason}.", "ru": "{name}: принято, но {reason}.",
+                "en": "{name}: received, but {reason}."},
+    "dup": {"uz": "Bu fayl avval yuborilgan", "ru": "Этот файл уже был отправлен ранее", "en": "This file was already sent"},
+    "bad": {"uz": "{reason}. Iltimos, qaytadan yuboring.", "ru": "{reason}. Пожалуйста, отправьте повторно.",
+            "en": "{reason}. Please send it again."},
+    "unknown": {"uz": "Hujjat turini aniqlay olmadik", "ru": "Не удалось определить тип документа",
+                "en": "We couldn't identify this document"},
+    "what_is": {"uz": "Bu qaysi hujjat? Iltimos, ro'yxatdan tanlang:",
+                "ru": "Какой это документ? Пожалуйста, выберите из списка:",
+                "en": "Which document is this? Please choose from the list:"},
+    "what_is_named": {"uz": "«{file}» qaysi hujjat? Iltimos, ro'yxatdan tanlang:",
+                      "ru": "Какой документ в файле «{file}»? Пожалуйста, выберите из списка:",
+                      "en": "Which document is \"{file}\"? Please choose from the list:"},
     "photo_n": {"uz": "{n}-rasm", "ru": "Фото {n}", "en": "Photo {n}"},
-    "left": {"uz": "Yana {n} ta hujjat kerak. Keyingisini yuboring yoki ro'yxatni ko'rish uchun tugmani bosing.",
-             "ru": "Ещё нужно документов: {n}. Пришлите следующий или нажмите кнопку, чтобы увидеть список.",
-             "en": "{n} more document(s) needed. Send the next one, or press the button to see the list."},
-    "left_none": {"uz": "Barcha majburiy hujjatlar bor. Yakunlash uchun tugmani bosing.",
-                  "ru": "Все обязательные документы есть. Нажмите кнопку, чтобы завершить.",
-                  "en": "All required documents are here. Press the button to finish."},
-    "choose_first": {"uz": "Sug'urta turini tanlang:", "ru": "Выберите вид страхования:", "en": "Choose the insurance type:"},
-    "saved_first": {"uz": "📥 Fayllar saqlandi ({n} ta). Tekshirishim uchun avval sug'urta turini tanlang:",
-                    "ru": "📥 Файлы сохранены ({n}). Чтобы я мог их проверить, сначала выберите вид страхования:",
-                    "en": "📥 Files saved ({n}). So I can check them, first choose the insurance type:"},
-    "help": {"uz": "Hujjatlarni rasm yoki PDF qilib shu yerga yuboring. Har birini tekshirib, nima qabul qilinganini aytaman. "
-                   "\"Nima yetishmaydi?\" tugmasi qolgan hujjatlarni ko'rsatadi.\n\n/new — yangi murojaat\n/lang — tilni o'zgartirish",
-             "ru": "Присылайте документы сюда фото или PDF. Я проверю каждый и напишу, что получено. "
-                   "Кнопка «Чего не хватает?» покажет оставшиеся документы.\n\n/new — новое обращение\n/lang — сменить язык",
-             "en": "Send your documents here as photos or PDF files. I'll check each one and tell you what I received. "
-                   "The \"What's missing?\" button shows what's left.\n\n/new — new claim\n/lang — change language"},
-    "saved_as": {"uz": "✅ Saqlandi: {name}", "ru": "✅ Сохранено: {name}", "en": "✅ Saved: {name}"},
-    "noted_other": {"uz": "Belgilandi: boshqa hujjat. Uni mutaxassis ko'rib chiqadi.",
-                    "ru": "Отмечено как другой документ, его посмотрит специалист.",
-                    "en": "Marked as another document; a specialist will look at it."},
+    "left": {"uz": "Yana <b>{n} ta</b> hujjat kerak. Keyingisini yuborishingiz mumkin.",
+             "ru": "Осталось документов: <b>{n}</b>. Можете отправить следующий.",
+             "en": "<b>{n}</b> more document(s) needed. You can send the next one."},
+    "left_none": {"uz": "Barcha majburiy hujjatlar qabul qilindi. Yakunlash uchun «Hujjatlar holati» tugmasini bosing.",
+                  "ru": "Все обязательные документы получены. Чтобы завершить, нажмите «Статус документов».",
+                  "en": "All required documents are in. To finish, press \"Document status\"."},
+    "choose_first": {"uz": "Avval sug'urta turini tanlang:", "ru": "Сначала выберите вид страхования:", "en": "Please choose the insurance type first:"},
+    "saved_first": {"uz": "{n} ta fayl qabul qilindi. Ularni tekshirishimiz uchun sug'urta turini tanlang:",
+                    "ru": "Файлов получено: {n}. Чтобы мы их проверили, выберите вид страхования:",
+                    "en": "{n} file(s) received. So we can check them, please choose the insurance type:"},
+    "help": {"uz": "<b>{company}</b> sug'urta to'lovi uchun hujjatlarni qabul qiladi.\n\n"
+                   "• Hujjatlarni rasm yoki PDF ko'rinishida shu yerga yuboring.\n"
+                   "• «Hujjatlar holati» tugmasi nima qabul qilinganini va nima yetishmayotganini ko'rsatadi.\n\n"
+                   "/new — yangi murojaat\n/lang — tilni o'zgartirish",
+             "ru": "<b>{company}</b> принимает здесь документы для страховой выплаты.\n\n"
+                   "• Отправляйте документы сюда фото или PDF.\n"
+                   "• Кнопка «Статус документов» покажет, что получено и чего не хватает.\n\n"
+                   "/new — новое обращение\n/lang — сменить язык",
+             "en": "<b>{company}</b> receives the documents for your insurance claim here.\n\n"
+                   "• Send your documents here as photos or PDF files.\n"
+                   "• The \"Document status\" button shows what we have and what is missing.\n\n"
+                   "/new — new claim\n/lang — change language"},
+    "saved_as": {"uz": "«{name}» sifatida saqlandi.", "ru": "Сохранено как «{name}».", "en": "Saved as \"{name}\"."},
+    "noted_other": {"uz": "Fayl «boshqa hujjat» sifatida belgilandi, uni mutaxassisimiz ko'rib chiqadi.",
+                    "ru": "Файл отмечен как «другой документ», его рассмотрит наш специалист.",
+                    "en": "The file is marked as another document; one of our specialists will review it."},
+    "error": {"uz": "Kechirasiz, texnik nosozlik yuz berdi. Iltimos, birozdan so'ng qayta urinib ko'ring yoki /start yuboring.",
+              "ru": "Извините, произошёл технический сбой. Пожалуйста, попробуйте чуть позже или отправьте /start.",
+              "en": "Sorry, a technical error occurred. Please try again shortly or send /start."},
 }
 
 COMMANDS = {
@@ -109,6 +119,11 @@ def _cap(s: str) -> str:
     return s[:1].upper() + s[1:]
 
 
+def esc(s) -> str:
+    """Escape text that goes into an HTML-formatted Telegram message."""
+    return html.escape(str(s), quote=False)
+
+
 class TelegramFlow:
     def __init__(self, service: ClaimsService):
         self.svc = service
@@ -131,12 +146,17 @@ class TelegramFlow:
         return len(self.langs) > 1 and self.store.tg_lang(chat_id) not in self.langs
 
     def pick_lang(self) -> list[Out]:
-        text = " / ".join(UI["pick_lang"][l] for l in self.langs)
+        text = f"<b>{esc(self.company)}</b>\n" + " / ".join(UI["pick_lang"][l] for l in self.langs)
         return [Out(text, [[(LANG_NAMES[l], f"l:{l}") for l in self.langs]])]
 
-    @staticmethod
-    def ui(key: str, lang: str, **kw) -> str:
-        return UI[key][lang].format(**kw)
+    @property
+    def company(self) -> str:
+        return self.svc.settings.company_name
+
+    def ui(self, key: str, lang: str, **kw) -> str:
+        """A UI text with its values escaped (the templates themselves hold the HTML)."""
+        kw.setdefault("company", self.company)
+        return UI[key][lang].format(**{k: esc(v) for k, v in kw.items()})
 
     def _check_button(self, lang: str) -> list[list[tuple[str, str]]]:
         return [[(UI["btn_check"][lang], "check")]]
@@ -195,12 +215,12 @@ class TelegramFlow:
         self.svc.set_product(claim["id"], product_id)
         self.store.tg_set(chat_id, claim["id"])
         product = self.svc.products[product_id]
-        lines = [self.ui("started", lang, ref=claim["ref"]), ""]
+        lines = [self.ui("started", lang, ref=claim["ref"])]
         for d in product.documents:
             if not d.required:
                 continue
             extra = f" ({UI['if_needed'][lang]})" if d.when else ""
-            lines.append(f"• {d.name(lang)}{extra}")
+            lines.append(f"• {esc(d.name(lang))}{extra}")
         lines += ["", self.ui("started_tail", lang)]
         outs = [Out("\n".join(lines), self._check_button(lang))]
         # files that arrived before the product was chosen
@@ -247,7 +267,7 @@ class TelegramFlow:
                 n_photo += 1
                 label = self.ui("photo_n", lang, n=n_photo)
             else:
-                label = it.filename
+                label = esc(it.filename)
             reason = ", ".join(problem_text(p, lang) for p in res.problems)
             names = ", ".join(product.document(d).name(lang) for d in res.doc_types if product.document(d))
             blocked = bool(set(res.problems) & BLOCKING)
@@ -267,7 +287,7 @@ class TelegramFlow:
                 questions.append(self._type_question(product, res, it, lang, named=not single and it.message_id is None))
                 if single and not reason:
                     return questions   # the question says it all
-            lines.append(line if single else f"{label}: {line}")
+            lines.append(line if single else f"<b>{label}</b>: {line}")
 
         lines += ["", self._progress(claim["id"], lang)]
         return [Out("\n".join(lines), self._check_button(lang), first)] + questions
@@ -308,10 +328,10 @@ class TelegramFlow:
         if result and result.maybe_missing:
             _, qid = result.maybe_missing[0]
             product = self.svc.product(claim)
-            return [Out(product.question(qid, lang),
+            return [Out(esc(product.question(qid, lang)),
                         [[(UI["btn_yes"][lang], f"q:{qid}:y"), (UI["btn_no"][lang], f"q:{qid}:n")]])]
         text = self.svc.reply_for(claim["id"], "telegram", lang)
-        self.svc.log_outgoing(claim["id"], "telegram", chat_id, None, text, "sent")
+        self.svc.log_outgoing(claim["id"], "telegram", chat_id, None, re.sub(r"</?b>", "", html.unescape(text)), "sent")
         result = self.svc.check(claim["id"])
         return [Out(text, [] if result.complete else self._check_button(lang))]
 

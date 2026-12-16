@@ -175,7 +175,8 @@ class ClaimsService:
         result = self.check(claim_id)
         if result is None or product is None:
             return None
-        return build_reply(claim["ref"], product, result, language or self.settings.reply_language, channel)
+        return build_reply(claim["ref"], product, result, language or self.settings.reply_language, channel,
+                           self.settings.company_name)
 
     # ---- outgoing messages -------------------------------------------------
     def log_incoming(self, claim_id: int | None, channel: str, address: str, subject: str | None, body: str | None, external_id: str | None) -> None:

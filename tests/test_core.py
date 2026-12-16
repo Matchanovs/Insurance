@@ -86,7 +86,7 @@ def test_reply_is_bilingual_and_names_missing():
     r = check_claim(INTL, [_f(1, ["policy"])], {})
     text = build_reply("CLM-261216-1234", INTL, r, "uz+ru", "email")
     assert "CLM-261216-1234" in text
-    assert "Yetishmayotgan hujjatlar" in text and "Не хватает документов" in text
+    assert "Yetishmayotgan hujjatlar" in text and "Недостающие документы" in text
     assert "Xorijga chiqish pasporti nusxasi" in text and "Копия загранпаспорта" in text
     assert "kompaniya tasdiqlangan tarjima" in text       # product note
     assert "Bu xabar avtomatik yuborildi" in text

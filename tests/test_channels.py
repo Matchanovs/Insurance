@@ -51,7 +51,7 @@ def test_email_followup_completes_claim(service):
     assert second["ref"] == first["ref"]
     claim = service.store.claim_by_ref(first["ref"])
     # medicines not answered by email -> listed as "if it applies"
-    assert "Agar tegishli bo'lsa" in second["reply"] and "Shifokor retsepti" in second["reply"]
+    assert "Tegishli bo'lsa" in second["reply"] and "Shifokor retsepti" in second["reply"]
     service.set_answer(claim["id"], "medicines", False)
     res = service.check(claim["id"])
     assert res.complete and service.store.claim(claim["id"])["status"] == "complete"
@@ -141,7 +141,7 @@ def test_telegram_full_flow(service):
 
     out = flow.file(chat, "Ali", "polis.pdf", make_pdf("Travel insurance policy"), PDF)
     assert "Sug'urta polisi" in out[0].text
-    assert "ta hujjat kerak" in out[0].text                                    # progress count
+    assert "ta</b> hujjat kerak" in out[0].text                                    # progress count
 
     out = flow.file(chat, "Ali", "photo_1.jpg", make_image("hello world"), "image/jpeg")
     assert "qaysi hujjat" in out[0].text             # not recognised -> asks with buttons
@@ -245,7 +245,7 @@ def test_telegram_russian_chat_gets_russian_only(service):
 def test_telegram_language_guessed_from_app(service):
     flow = TelegramFlow(service)
     outs = flow.new("51", hint="ru-RU")
-    assert "Здравствуйте" in outs[0].text
+    assert "здравствуйте" in outs[0].text
 
 
 def test_telegram_album_gets_one_answer(service):
@@ -259,7 +259,17 @@ def test_telegram_album_gets_one_answer(service):
     ]
     outs = flow.files("52", None, items)
     assert outs[0].reply_to == 10
-    assert "pasport.pdf: ✅" in outs[0].text and "1-rasm: ❓" in outs[0].text
+    assert "<b>pasport.pdf</b>: Pasport" in outs[0].text and "<b>1-rasm</b>: Hujjat turini aniqlay olmadik" in outs[0].text
     assert len(outs) == 2 and outs[1].reply_to == 11      # question attached to the photo
     claim = service.store.open_claim_for("telegram", "52")
     assert len(service.store.files(claim["id"])) == 2
+
+
+def test_telegram_text_is_escaped_html(service):
+    from claimsos.channels.telegram_flow import Incoming
+    flow = TelegramFlow(service)
+    flow.store.tg_set_lang("60", "uz")
+    flow.choose_product("60", None, "vmi")
+    outs = flow.files("60", None, [Incoming("a<b>&c.txt", b"nothing useful here", "text/plain", 5)])
+    text = "\n".join(o.text for o in outs)
+    assert "<b>&c" not in text and ("a&lt;b&gt;&amp;c.txt" in text or "a<b>" not in text)

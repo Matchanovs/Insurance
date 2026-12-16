@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import html
 import logging
+import re
 import time
 
 from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.constants import ChatAction
+from telegram.constants import ChatAction, ParseMode
 from telegram.error import BadRequest
 from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters)
 
@@ -25,17 +27,30 @@ def _markup(out: Out):
     return InlineKeyboardMarkup([[InlineKeyboardButton(label[:60], callback_data=data[:64]) for label, data in row] for row in out.buttons])
 
 
+def _plain(text: str) -> str:
+    return html.unescape(re.sub(r"</?b>", "", text))
+
+
 async def _send(chat, outs: list[Out]) -> None:
+    """Send HTML-formatted messages; fall back to no reply link, then to plain text."""
     for out in outs:
-        text = out.text
-        while len(text) > MAX_TG_TEXT:
-            await chat.send_message(text[:MAX_TG_TEXT])
-            text = text[MAX_TG_TEXT:]
+        parts, text = [], out.text
+        while len(text) > MAX_TG_TEXT:          # split long text on a line break
+            cut = text.rfind("\n", 0, MAX_TG_TEXT)
+            cut = cut if cut > 0 else MAX_TG_TEXT
+            parts.append(text[:cut])
+            text = text[cut:].lstrip("\n")
+        for p in parts:
+            await chat.send_message(p, parse_mode=ParseMode.HTML)
         try:
-            await chat.send_message(text, reply_markup=_markup(out), reply_to_message_id=out.reply_to,
-                                    allow_sending_without_reply=True)
-        except BadRequest:
-            await chat.send_message(text, reply_markup=_markup(out))
+            await chat.send_message(text, parse_mode=ParseMode.HTML, reply_markup=_markup(out),
+                                    reply_to_message_id=out.reply_to, allow_sending_without_reply=True)
+        except BadRequest as exc:
+            log.warning("telegram: send retried (%s)", str(exc)[:80])
+            try:
+                await chat.send_message(text, parse_mode=ParseMode.HTML, reply_markup=_markup(out))
+            except BadRequest:
+                await chat.send_message(_plain(text), reply_markup=_markup(out))
 
 
 @contextlib.asynccontextmanager
@@ -175,10 +190,7 @@ def build_application(service: ClaimsService) -> Application:
             with contextlib.suppress(Exception):
                 chat, _, hint = who(update)
                 lang = flow.lang(chat, hint)
-                await update.effective_chat.send_message(
-                    {"uz": "Kechirasiz, xatolik yuz berdi. Iltimos, qayta urinib ko'ring yoki /start yuboring.",
-                     "ru": "Извините, произошла ошибка. Попробуйте ещё раз или отправьте /start.",
-                     "en": "Sorry, something went wrong. Please try again or send /start."}[lang])
+                await update.effective_chat.send_message(flow.ui("error", lang))
 
     app = Application.builder().token(service.settings.telegram_token).concurrent_updates(True).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start))
