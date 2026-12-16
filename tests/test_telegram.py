@@ -273,3 +273,13 @@ def test_dashboard_template_upload(service):
     r = c.post("/checklists/apex_claim/template", auth=("admin", "secret"),
                files={"file": ("x.txt", b"hello", "text/plain")})
     assert r.status_code == 400
+
+
+def test_old_claim_from_before_the_rebuild_is_not_reused(service):
+    flow = TelegramFlow(service)
+    old = service.store.create_claim("telegram", "40", None, "vmi")
+    service.store.tg_set("40", old["id"])
+    register(flow, "40")
+    open_claim(flow, "40")
+    claim = service.store.latest_claim_for("telegram", "40")
+    assert claim["id"] != old["id"] and claim["product_id"] == "apex_claim"

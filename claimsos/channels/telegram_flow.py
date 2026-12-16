@@ -617,7 +617,8 @@ class TelegramFlow:
             return self._resume(chat_id, hint)
         lang = self.lang(chat_id, hint)
         claim = self._current_claim(chat_id)
-        if claim is None or claim["policy_no"] or self.store.files(claim["id"]):
+        if (claim is None or claim["policy_no"] or self.store.files(claim["id"])
+                or claim["product_id"] not in (None, self.product_id)):
             prof = self.store.tg_profile(chat_id)
             claim = self.store.create_claim("telegram", chat_id, prof.get("full_name"), None,
                                             ref_prefix=self.svc.settings.telegram_ref_prefix or "APX")
