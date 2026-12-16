@@ -74,6 +74,18 @@ CREATE TABLE IF NOT EXISTS kv (
     value TEXT
 );
 
+CREATE TABLE IF NOT EXISTS tg_profile (
+    chat_id TEXT PRIMARY KEY,
+    full_name TEXT,
+    phone TEXT,
+    resident INTEGER,
+    pinfl TEXT,
+    passport TEXT,
+    birth_date TEXT,
+    registered_at TEXT,
+    updated_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS tg_state (
     chat_id TEXT PRIMARY KEY,
     claim_id INTEGER,
@@ -107,6 +119,9 @@ class Store:
             self._conn.execute("ALTER TABLE files ADD COLUMN classified_by TEXT")
         if "ai_fields" not in cols:
             self._conn.execute("ALTER TABLE files ADD COLUMN ai_fields TEXT NOT NULL DEFAULT '{}'")
+        claim_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(claims)")}
+        if "policy_no" not in claim_cols:
+            self._conn.execute("ALTER TABLE claims ADD COLUMN policy_no TEXT")
         tg_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(tg_state)")}
         if "lang" not in tg_cols:
             self._conn.execute("ALTER TABLE tg_state ADD COLUMN lang TEXT")
@@ -130,16 +145,18 @@ class Store:
         return rows[0] if rows else None
 
     # ---- claims -----------------------------------------------------------
-    def _new_ref(self) -> str:
-        day = datetime.now(timezone.utc).strftime("%y%m%d")
+    def _new_ref(self, prefix: str = "CLM") -> str:
+        today = datetime.now(timezone.utc)
+        day = today.strftime("%y%m%d") if prefix == "CLM" else today.strftime("%Y%m%d")
         while True:
-            ref = f"CLM-{day}-{secrets.randbelow(9000) + 1000}"
+            ref = f"{prefix}-{day}-{secrets.randbelow(9000) + 1000}"
             if not self.one("SELECT 1 FROM claims WHERE ref=?", ref):
                 return ref
 
-    def create_claim(self, channel: str, contact: str, contact_name: str | None, product_id: str | None) -> sqlite3.Row:
+    def create_claim(self, channel: str, contact: str, contact_name: str | None, product_id: str | None,
+                     ref_prefix: str = "CLM") -> sqlite3.Row:
         with self.tx() as c:
-            ref = self._new_ref()
+            ref = self._new_ref(ref_prefix)
             ts = now()
             c.execute(
                 "INSERT INTO claims(ref, product_id, channel, contact, contact_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
@@ -152,6 +169,9 @@ class Store:
 
     def claim_by_ref(self, ref: str) -> sqlite3.Row | None:
         return self.one("SELECT * FROM claims WHERE ref=?", ref.upper())
+
+    def latest_claim_for(self, channel: str, contact: str) -> sqlite3.Row | None:
+        return self.one("SELECT * FROM claims WHERE channel=? AND contact=? ORDER BY id DESC LIMIT 1", channel, contact)
 
     def open_claim_for(self, channel: str, contact: str) -> sqlite3.Row | None:
         return self.one(
@@ -279,6 +299,26 @@ class Store:
                 "ON CONFLICT(chat_id) DO UPDATE SET lang=excluded.lang",
                 (chat_id, lang),
             )
+
+    # ---- telegram profile (registration) -------------------------------------
+    PROFILE_FIELDS = ("full_name", "phone", "resident", "pinfl", "passport", "birth_date", "registered_at")
+
+    def tg_profile(self, chat_id: str) -> dict:
+        row = self.one("SELECT * FROM tg_profile WHERE chat_id=?", chat_id)
+        return dict(row) if row else {}
+
+    def tg_profile_set(self, chat_id: str, **fields) -> None:
+        bad = set(fields) - set(self.PROFILE_FIELDS)
+        if bad:
+            raise ValueError(f"unknown profile fields: {bad}")
+        with self.tx() as c:
+            c.execute("INSERT OR IGNORE INTO tg_profile(chat_id, updated_at) VALUES (?,?)", (chat_id, now()))
+            for k, v in fields.items():
+                c.execute(f"UPDATE tg_profile SET {k}=?, updated_at=? WHERE chat_id=?", (v, now(), chat_id))
+
+    def tg_profile_clear(self, chat_id: str) -> None:
+        with self.tx() as c:
+            c.execute("DELETE FROM tg_profile WHERE chat_id=?", (chat_id,))
 
     def kv_get(self, key: str, default: str | None = None) -> str | None:
         row = self.one("SELECT value FROM kv WHERE key=?", key)

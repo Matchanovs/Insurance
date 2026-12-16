@@ -2,6 +2,10 @@
 # DRAFT checklist: based on the public travel insurance rules of an Uzbek
 # insurer (claim documents, section 12.6.1). Replace it with your company's list.
 id: international
+# Application form sent to claimants: a file name in TEMPLATES_DIR (default DATA_DIR/templates).
+# Upload the file on the dashboard's Checklists page. The same form is used for every product for now.
+application_template: apex-claim-application-template.pdf
+
 names:
   uz: Xalqaro tibbiy sug'urta
   ru: Страхование выезжающих за рубеж (ВЗР)

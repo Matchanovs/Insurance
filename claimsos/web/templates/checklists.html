@@ -1,5 +1,9 @@
 {% extends "base.html" %}{% block body %}
-{% for pid, p in products.items() %}<div class="card"><h3 style="margin-top:0">{{ p.name("uz") }} <span class="muted">({{ pid }})</span></h3>
+{% for pid, p in products.items() %}<div class="card"><h3 style="margin-top:0">{{ p.name("uz") }} <span class="muted">({{ pid }}{% if p.channels|length == 1 %}, {{ p.channels[0] }} only{% endif %})</span></h3>
+{% set t = templates[pid] %}{% if t %}<p><b>Application form sent to claimants:</b> {{ t.name }} —
+{% if t.size %}uploaded ({{ (t.size / 1024)|round|int }} KB){% if saved == pid %}, <b>saved just now</b>{% endif %}{% else %}<b>not uploaded yet</b>, so the bot sends no form{% endif %}</p>
+<form method="post" action="/checklists/{{ pid }}/template" enctype="multipart/form-data">
+<input type="file" name="file" accept=".pdf,.docx" required> <button type="submit">{% if t.size %}Replace{% else %}Upload{% endif %} form</button></form>{% endif %}
 <table><tr><th>Document</th><th>Needed</th><th>Keywords used to recognise it</th></tr>
 {% for d in p.documents %}<tr><td>{{ d.name("uz") }}<br><span class="muted">{{ d.name("ru") }}</span></td>
 <td>{% if not d.required %}optional{% elif d.when %}if: {{ p.question(d.when, "uz") }}{% else %}always{% endif %}</td>

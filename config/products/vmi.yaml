@@ -2,6 +2,10 @@
 # DRAFT checklist: built from common practice of Uzbek insurers.
 # Replace it with your company's real list. Every field is explained in README.md.
 id: vmi
+# Application form sent to claimants: a file name in TEMPLATES_DIR (default DATA_DIR/templates).
+# Upload the file on the dashboard's Checklists page. The same form is used for every product for now.
+application_template: apex-claim-application-template.pdf
+
 names:
   uz: Ixtiyoriy tibbiy sug'urta
   ru: Добровольное медицинское страхование (ДМС)

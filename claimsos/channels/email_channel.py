@@ -17,6 +17,7 @@ from email.message import EmailMessage
 from email.policy import default as default_policy
 
 from ..classify import detect_product
+from ..products import for_channel
 from ..replies import build_product_question
 from ..service import ClaimsService
 
@@ -120,7 +121,7 @@ class EmailChannel:
         self.svc.log_incoming(claim["id"], "email", sender, subject, body, msg_id)
 
         if not claim["product_id"]:
-            pid = detect_product(self.svc.products, subject, body)
+            pid = detect_product(for_channel(self.svc.products, "email"), subject, body)
             if pid:
                 self.svc.set_product(claim["id"], pid)
                 claim = store.claim(claim["id"])
@@ -133,7 +134,7 @@ class EmailChannel:
         if not claim["product_id"] and attachments:
             # try the text of the documents, e.g. the policy names the product
             texts = [f["text_excerpt"] or "" for f in store.files(claim["id"])]
-            pid = detect_product(self.svc.products, *texts)
+            pid = detect_product(for_channel(self.svc.products, "email"), *texts)
             if pid:
                 self.svc.set_product(claim["id"], pid)
                 claim = store.claim(claim["id"])
@@ -142,7 +143,7 @@ class EmailChannel:
             reply = self.svc.reply_for(claim["id"], "email")
             summary["action"] = "checked"
         else:
-            reply = build_product_question(claim["ref"], self.svc.products, self.s.reply_language)
+            reply = build_product_question(claim["ref"], for_channel(self.svc.products, "email"), self.s.reply_language)
             summary["action"] = "asked_product"
 
         re_subject = subject if subject.lower().startswith(("re:", "на:")) else f"Re: {subject}" if subject else "Re:"

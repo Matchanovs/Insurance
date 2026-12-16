@@ -8,7 +8,10 @@ import logging
 import re
 import time
 
-from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
+from pathlib import Path
+
+from telegram import (BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup,
+                      ReplyKeyboardRemove, Update)
 from telegram.constants import ChatAction, ParseMode
 from telegram.error import BadRequest
 from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters)
@@ -22,18 +25,48 @@ ALBUM_WAIT = 1.5   # seconds to wait for the rest of an album before answering
 
 
 def _markup(out: Out):
+    if out.keyboard == "remove":
+        return ReplyKeyboardRemove()
+    if out.keyboard and out.keyboard.startswith("contact:"):
+        label = out.keyboard.split(":", 1)[1]
+        return ReplyKeyboardMarkup([[KeyboardButton(label, request_contact=True)]], resize_keyboard=True,
+                                   one_time_keyboard=True)
     if not out.buttons:
         return None
     return InlineKeyboardMarkup([[InlineKeyboardButton(label[:60], callback_data=data[:64]) for label, data in row] for row in out.buttons])
 
 
 def _plain(text: str) -> str:
-    return html.unescape(re.sub(r"</?b>", "", text))
+    return html.unescape(re.sub(r"</?[bi]>", "", text))
+
+
+_file_ids: dict[tuple[str, float], str] = {}   # Telegram's id for a file already uploaded once
+
+
+async def _send_document(chat, out: Out) -> None:
+    path = Path(out.document)
+    key = (str(path), path.stat().st_mtime)
+    cached = _file_ids.get(key)
+    try:
+        if cached:
+            await chat.send_document(cached, caption=out.text, parse_mode=ParseMode.HTML, reply_markup=_markup(out))
+            return
+        with path.open("rb") as fh:
+            msg = await chat.send_document(fh, filename=path.name, caption=out.text, parse_mode=ParseMode.HTML,
+                                           reply_markup=_markup(out))
+        if msg.document:
+            _file_ids[key] = msg.document.file_id
+    except Exception as exc:   # the form is a help, not a step: carry on without it
+        log.warning("telegram: could not send %s (%s)", path.name, str(exc)[:80])
+        _file_ids.pop(key, None)
 
 
 async def _send(chat, outs: list[Out]) -> None:
     """Send HTML-formatted messages; fall back to no reply link, then to plain text."""
     for out in outs:
+        if out.document:
+            await _send_document(chat, out)
+            continue
         parts, text = [], out.text
         while len(text) > MAX_TG_TEXT:          # split long text on a line break
             cut = text.rfind("\n", 0, MAX_TG_TEXT)
@@ -67,7 +100,7 @@ async def _typing(chat):
                 pass
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=4)
-    task = asyncio.create_task(loop())
+    asyncio.create_task(loop())
     try:
         yield
     finally:
@@ -103,6 +136,10 @@ def build_application(service: ClaimsService) -> Application:
     async def check(update: Update, ctx):
         chat, _, hint = who(update)
         await run(update, flow.check, chat, hint)
+
+    async def menu(update: Update, ctx):
+        chat, _, hint = who(update)
+        await run(update, flow.menu, chat, hint)
 
     async def lang(update: Update, ctx):
         await _send(update.effective_chat, flow.pick_lang())
@@ -166,7 +203,13 @@ def build_application(service: ClaimsService) -> Application:
 
     async def on_text(update: Update, ctx):
         chat, _, hint = who(update)
-        await run(update, flow.text, chat, hint)
+        await run(update, flow.text, chat, hint, update.effective_message.text or "")
+
+    async def on_contact(update: Update, ctx):
+        chat, _, hint = who(update)
+        contact = update.effective_message.contact
+        own = bool(update.effective_user and contact.user_id == update.effective_user.id)
+        await run(update, flow.phone, chat, hint, contact.phone_number or "", own)
 
     staff_chat = service.settings.telegram_staff_chat_id
     loop_holder = {}
@@ -194,11 +237,13 @@ def build_application(service: ClaimsService) -> Application:
 
     app = Application.builder().token(service.settings.telegram_token).concurrent_updates(True).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("menu", menu))
     app.add_handler(CommandHandler("new", new))
     app.add_handler(CommandHandler("check", check))
     app.add_handler(CommandHandler("lang", lang))
     app.add_handler(CommandHandler("help", help_))
     app.add_handler(MessageHandler(filters.Document.ALL | filters.PHOTO, on_file))
+    app.add_handler(MessageHandler(filters.CONTACT, on_contact))
     app.add_handler(CallbackQueryHandler(on_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
     app.add_error_handler(on_error)
@@ -211,5 +256,13 @@ def build_application(service: ClaimsService) -> Application:
             text = f"✅ {claim['ref']}: all documents received ({claim['channel']}, {claim['contact_name'] or claim['contact']})."
             asyncio.run_coroutine_threadsafe(app.bot.send_message(staff_chat, text), loop)
 
+        def notify_submit(claim):
+            loop = loop_holder.get("loop")
+            if not loop:
+                return
+            text = f"{claim['ref']}: claim submitted for review (policy {claim['policy_no'] or '—'}, {claim['contact_name'] or claim['contact']})."
+            asyncio.run_coroutine_threadsafe(app.bot.send_message(staff_chat, text), loop)
+
         service.on_complete.append(notify_complete)
+        service.on_submit.append(notify_submit)
     return app

@@ -33,6 +33,8 @@ class Product:
     detect_keywords: tuple[str, ...] = ()
     questions: dict[str, dict[str, str]] = field(default_factory=dict)
     notes: dict[str, str] = field(default_factory=dict)
+    channels: tuple[str, ...] = ("email", "telegram")   # where this checklist is offered
+    application_template: str | None = None   # file name in TEMPLATES_DIR sent to claimants
 
     def name(self, lang: str) -> str:
         return self.names.get(lang) or self.names.get("en") or self.id
@@ -87,7 +89,19 @@ def _load_one(path: Path) -> Product:
         detect_keywords=tuple(str(k) for k in (raw.get("detect_keywords") or [])),
         questions=questions,
         notes=dict(raw.get("notes") or {}),
+        channels=tuple(str(c) for c in (raw.get("channels") or ("email", "telegram"))),
+        application_template=_safe_name(raw.get("application_template"), path),
     )
+
+
+def _safe_name(value, path: Path) -> str | None:
+    """A plain file name (no folders), so a checklist can't point outside TEMPLATES_DIR."""
+    if not value:
+        return None
+    name = str(value).strip()
+    if name != Path(name).name or name.startswith("."):
+        raise ChecklistError(f"{path.name}: application_template must be a plain file name")
+    return name
 
 
 def load_products(directory: str | Path) -> dict[str, Product]:
@@ -101,3 +115,8 @@ def load_products(directory: str | Path) -> dict[str, Product]:
     if not products:
         raise ChecklistError(f"no product checklists found in {directory}")
     return products
+
+
+def for_channel(products: dict[str, Product], channel: str) -> dict[str, Product]:
+    """The products offered on one channel (email or telegram)."""
+    return {pid: p for pid, p in products.items() if channel in p.channels}

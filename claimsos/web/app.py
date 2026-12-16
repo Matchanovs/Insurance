@@ -8,7 +8,7 @@ import secrets
 from pathlib import Path
 from urllib.parse import urlparse
 
-from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
@@ -17,6 +17,7 @@ from ..service import ClaimsService
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 STATUSES = ["collecting", "complete", "in_review", "closed"]
+MAX_TEMPLATE_BYTES = 10 * 1024 * 1024
 
 
 def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
@@ -160,8 +161,32 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
             store.update_message(msg_id, status="discarded")
         return RedirectResponse("/outbox", 303)
 
+    def template_info(p):
+        if not p.application_template:
+            return None
+        path = s.templates_dir / p.application_template
+        return {"name": p.application_template, "size": path.stat().st_size if path.is_file() else None}
+
     @app.get("/checklists", response_class=HTMLResponse)
-    def checklists(request: Request, _=Depends(auth)):
-        return render(request, "checklists.html", products=service.products)
+    def checklists(request: Request, saved: str | None = None, _=Depends(auth)):
+        templates = {pid: template_info(p) for pid, p in service.products.items()}
+        return render(request, "checklists.html", products=service.products, templates=templates, saved=saved)
+
+    @app.post("/checklists/{product_id}/template")
+    async def upload_template(product_id: str, file: UploadFile = File(...), _=Depends(auth)):
+        p = service.products.get(product_id)
+        if p is None or not p.application_template:
+            raise HTTPException(404, "This checklist has no application_template set.")
+        data = await file.read(MAX_TEMPLATE_BYTES + 1)
+        if not data or len(data) > MAX_TEMPLATE_BYTES:
+            raise HTTPException(400, "The file is empty or larger than 10 MB.")
+        if not (data.startswith(b"%PDF") or data.startswith(b"PK")):
+            raise HTTPException(400, "Upload a PDF or a Word (.docx) file.")
+        s.templates_dir.mkdir(parents=True, exist_ok=True)
+        target = s.templates_dir / p.application_template
+        tmp = target.with_suffix(target.suffix + ".part")
+        tmp.write_bytes(data)
+        tmp.replace(target)
+        return RedirectResponse(f"/checklists?saved={product_id}", 303)
 
     return app

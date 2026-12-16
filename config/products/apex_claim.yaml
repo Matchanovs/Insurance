@@ -1,0 +1,55 @@
+# Apex Life: medical expense claim, as the Telegram bot collects it.
+# The five document groups come from the company's earlier claims bot.
+# Replace or adjust them with the company's final list. Every field is explained in README.md.
+id: apex_claim
+# Application form sent to claimants: a file name in TEMPLATES_DIR (default DATA_DIR/templates).
+# Upload the file on the dashboard's Checklists page. The same form is used for every product for now.
+application_template: apex-claim-application-template.pdf
+
+names:
+  uz: Tibbiy xarajatlarni qoplash
+  ru: Возмещение медицинских расходов
+  en: Medical expense reimbursement
+# Only the Telegram bot uses this checklist; email keeps the other products.
+channels: [telegram]
+
+documents:
+  - id: application
+    required: true
+    names:
+      uz: Xarajatlarni qoplash to'g'risida ariza
+      ru: Заявление о возмещении расходов
+      en: Application for reimbursement of expenses
+    keywords: [ariza, заявление, application, xarajatlarni qoplash, возмещени, reimbursement, sug'urta to'lovi, страховую выплату, claim form]
+
+  - id: medical_report
+    required: true
+    names:
+      uz: Tibbiyot muassasasidan hisob-ma'lumotnoma va tashxis
+      ru: Справка-счёт и диагноз из медицинского учреждения
+      en: Statement and diagnosis from the medical facility
+    keywords: [tashxis, diagnoz, диагноз, ma'lumotnoma, malumotnoma, справка, hisob-ma'lumotnoma, tibbiy xulosa, ko'chirma, выписка, заключение, epikriz, эпикриз, diagnosis, medical report, discharge, мкб, mkb, icd, hisob-varaq, счет, счёт, invoice, klinika, клиника, shifoxona, больница, hospital]
+
+  - id: prescriptions
+    required: false
+    names:
+      uz: Dori-darmonlar uchun retseptlar (shifokor muhri va imzosi bilan)
+      ru: Рецепты на лекарства (с печатью и подписью врача)
+      en: Prescriptions for medicines (with the doctor's stamp and signature)
+    keywords: [retsept, рецепт, prescription, rp., rp:, назначение, dori, лекарств, medicine, shifokor imzosi, подпись врача]
+
+  - id: lab
+    required: false
+    names:
+      uz: Laboratoriya yo'llanmalari va hisoblari
+      ru: Направления и счета лаборатории
+      en: Laboratory referrals and invoices
+    keywords: [laboratoriya, лаборатори, laboratory, lab, tahlil, анализ, analysis, yo'llanma, yollanma, направление, referral, qon tahlili, анализ крови, blood test]
+
+  - id: receipts
+    required: true
+    names:
+      uz: To'lov cheklari va fiskal cheklar (QR-kodli)
+      ru: Платёжные и фискальные чеки (с QR-кодом)
+      en: Payment and fiscal receipts (with QR code)
+    keywords: [chek, чек, fiskal, фискальн, kvitansiya, квитанция, to'lov, оплата, оплачено, receipt, paid, qr, kassa, касса, ofd, офд, soliq.uz]

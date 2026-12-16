@@ -35,6 +35,7 @@ class ClaimsService:
         self.store = store or Store(settings.db_path, settings.files_dir)
         self.products = products or load_products(settings.products_dir)
         self.on_complete = []   # callbacks(claim_row) e.g. notify staff
+        self.on_submit = []     # callbacks(claim_row) when a claimant submits a claim for review
         self.gemini = (
             GeminiClassifier(settings.gemini_api_key, settings.gemini_model) if settings.gemini_enabled else None
         )

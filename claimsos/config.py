@@ -62,6 +62,8 @@ class Settings:
     # Telegram
     telegram_token: str = ""
     telegram_staff_chat_id: str = ""
+    telegram_product: str = "apex_claim"   # the checklist the bot uses
+    telegram_ref_prefix: str = "APX"       # claim numbers look like APX-20261216-1234
 
     extra: dict = field(default_factory=dict)
 
@@ -84,6 +86,11 @@ class Settings:
     @property
     def files_dir(self) -> Path:
         return self.data_dir / "files"
+
+    @property
+    def templates_dir(self) -> Path:
+        """Forms sent to claimants (e.g. the application template); uploaded on the dashboard."""
+        return Path(self.extra.get("templates_dir") or self.data_dir / "templates")
 
 
 def load_settings() -> Settings:
@@ -114,7 +121,11 @@ def load_settings() -> Settings:
         gemini_model=e("GEMINI_MODEL", "") or "gemini-flash-latest",
         telegram_token=e("TELEGRAM_BOT_TOKEN", ""),
         telegram_staff_chat_id=e("TELEGRAM_STAFF_CHAT_ID", ""),
+        telegram_product=e("TELEGRAM_PRODUCT", "") or "apex_claim",
+        telegram_ref_prefix=(e("TELEGRAM_REF_PREFIX", "") or "APX").strip().upper(),
     )
+    if e("TEMPLATES_DIR"):
+        s.extra["templates_dir"] = e("TEMPLATES_DIR")
     if e("PRODUCTS_DIR"):
         s.products_dir = Path(e("PRODUCTS_DIR"))
     return s

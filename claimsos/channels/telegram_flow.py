@@ -1,14 +1,15 @@
 """Telegram conversation logic, kept free of the Telegram library so it can be
 tested. ``telegram_bot.py`` connects it to a real bot.
 
-Flow:
-  /start -> pick a language (when REPLY_LANGUAGE has more than one)
-         -> pick the insurance type -> bot lists the documents needed
-  claimant sends files (photos or PDFs, one by one or as an album); the bot
-  answers once per batch with what it recognised and how many are still needed,
-  and asks about any file it couldn't recognise (buttons = manual entry)
-  "What's missing?" button -> bot asks the yes/no questions it needs, then
-  replies with what is received and what is missing.
+Flow (as in the company's earlier Apex Life bot):
+  /start -> greeting in three languages, pick a language
+  registration: full name (confirm) -> phone (share button or typed) ->
+    resident of Uzbekistan? -> PINFL (residents) -> passport -> date of birth
+  main menu -> "File an insurance claim" -> policy number
+  one message lists every document group; the claimant sends all files at once,
+  each is recognised and sorted into its group
+  "Review and submit" -> summary (applicant, policy, files per group, what is
+  missing) -> "Confirm and submit" -> reference number, status "in review".
 
 Every message goes out in the chat's one language.
 """
@@ -18,16 +19,106 @@ import html
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import date, datetime
 
-from ..replies import langs_for, problem_text
+from ..products import for_channel
+from ..replies import problem_text
 from ..service import ClaimsService
 
 BLOCKING = {"empty", "unreadable", "password_protected", "unsupported_type", "too_large"}
+LANGS = ["uz", "ru", "en"]
 LANG_NAMES = {"uz": "🇺🇿 O'zbekcha", "ru": "🇷🇺 Русский", "en": "🇬🇧 English"}
+LANG_CHOSEN = {"uz": "O'zbek tili", "ru": "Русский язык", "en": "English"}
 AUTO_PHOTO_NAME = re.compile(r"^photo_[A-Za-z0-9_-]+\.jpg$")
+# letters (Latin or Cyrillic), with apostrophes, hyphens and dots; at least two words
+NAME_RE = re.compile(r"^(?=\S+\s+\S)[^\W\d_](?:[^\W\d_]|['ʻʼ’`\-. ])*$")
+PASSPORT_UZ_RE = re.compile(r"^([A-Z]{2})\s?(\d{7})$")
+PASSPORT_ANY_RE = re.compile(r"^[A-Z0-9]{5,15}$")
+POLICY_RE = re.compile(r"^(?=(?:.*\d){3})[A-Za-z0-9][A-Za-z0-9 /\-]{3,29}$")
 
 UI = {
-    "pick_lang": {"uz": "Tilni tanlang", "ru": "Выберите язык", "en": "Choose a language"},
+    # ---- start and registration ----
+    "lang_set": {"uz": "Til muvaffaqiyatli tanlandi: {name}", "ru": "Язык успешно выбран: {name}", "en": "Language selected: {name}"},
+    "reg_intro": {"uz": "<b>{company}</b> xizmatidan foydalanish uchun qisqa ro'yxatdan o'tishingiz kerak.",
+                  "ru": "Чтобы пользоваться сервисом <b>{company}</b>, пройдите короткую регистрацию.",
+                  "en": "To use the <b>{company}</b> service, please complete a short registration."},
+    "ask_name": {"uz": "Familiya, ism va otangizning ismini (F.I.Sh.) pasportdagidek kiriting.\n\nMasalan: <i>Karimov Aziz Anvarovich</i>",
+                 "ru": "Введите фамилию, имя и отчество (Ф.И.О.) как в паспорте.\n\nНапример: <i>Каримов Азиз Анварович</i>",
+                 "en": "Enter your full name (surname, first name, patronymic) as in your passport.\n\nExample: <i>Karimov Aziz Anvarovich</i>"},
+    "bad_name": {"uz": "F.I.Sh. to'liq kiritilmadi. Kamida familiya va ismni harflar bilan yozing.",
+                 "ru": "Ф.И.О. указано не полностью. Укажите хотя бы фамилию и имя буквами.",
+                 "en": "The name is incomplete. Please enter at least your surname and first name, in letters."},
+    "confirm_name": {"uz": "Kiritilgan F.I.Sh.: <b>{name}</b>\n\nBarchasi to'g'rimi?",
+                     "ru": "Указанное Ф.И.О.: <b>{name}</b>\n\nВсё верно?",
+                     "en": "Name entered: <b>{name}</b>\n\nIs everything correct?"},
+    "btn_correct": {"uz": "Ha, to'g'ri", "ru": "Да, верно", "en": "Yes, correct"},
+    "btn_reenter": {"uz": "Qayta kiritish", "ru": "Ввести заново", "en": "Enter again"},
+    "ask_phone": {"uz": "Telefon raqamingizni yuboring: pastdagi «Raqamni yuborish» tugmasini bosing yoki raqamni yozing.\n\nMasalan: <i>+998 90 123 45 67</i>",
+                  "ru": "Отправьте номер телефона: нажмите кнопку «Отправить номер» внизу или введите номер.\n\nНапример: <i>+998 90 123 45 67</i>",
+                  "en": "Send your phone number: press \"Share my number\" below or type the number.\n\nExample: <i>+998 90 123 45 67</i>"},
+    "btn_share_phone": {"uz": "Raqamni yuborish", "ru": "Отправить номер", "en": "Share my number"},
+    "bad_phone": {"uz": "Telefon raqami noto'g'ri. Iltimos, quyidagi ko'rinishda kiriting: <i>+998 90 123 45 67</i>",
+                  "ru": "Неверный номер телефона. Введите его в формате: <i>+998 90 123 45 67</i>",
+                  "en": "That phone number is not valid. Please enter it like this: <i>+998 90 123 45 67</i>"},
+    "not_own_contact": {"uz": "Iltimos, o'zingizning raqamingizni yuboring.", "ru": "Пожалуйста, отправьте свой собственный номер.",
+                        "en": "Please send your own phone number."},
+    "phone_saved": {"uz": "Telefon raqami qabul qilindi: <b>{phone}</b>", "ru": "Номер телефона принят: <b>{phone}</b>",
+                    "en": "Phone number saved: <b>{phone}</b>"},
+    "ask_resident": {"uz": "O'zbekiston Respublikasi rezidentimisiz?", "ru": "Вы являетесь резидентом Республики Узбекистан?",
+                     "en": "Are you a resident of the Republic of Uzbekistan?"},
+    "ask_pinfl": {"uz": "JShShIR (PINFL) raqamingizni kiriting: 14 ta raqam, pasport yoki ID-kartada ko'rsatilgan.",
+                  "ru": "Введите ПИНФЛ: 14 цифр, указан в паспорте или ID-карте.",
+                  "en": "Enter your PINFL: the 14-digit personal number shown in your passport or ID card."},
+    "bad_pinfl": {"uz": "JShShIR noto'g'ri. U 14 ta raqamdan iborat bo'lishi va tug'ilgan sanangizni o'z ichiga olishi kerak.",
+                  "ru": "Неверный ПИНФЛ. Он состоит из 14 цифр и содержит дату рождения.",
+                  "en": "That PINFL is not valid. It has 14 digits and includes your date of birth."},
+    "ask_passport_uz": {"uz": "Pasport yoki ID-karta seriyasi va raqamini kiriting.\n\nMasalan: <i>AA 1234567</i>",
+                        "ru": "Введите серию и номер паспорта или ID-карты.\n\nНапример: <i>AA 1234567</i>",
+                        "en": "Enter the series and number of your passport or ID card.\n\nExample: <i>AA 1234567</i>"},
+    "ask_passport_any": {"uz": "Pasportingiz seriyasi va raqamini kiriting.", "ru": "Введите серию и номер вашего паспорта.",
+                         "en": "Enter your passport number."},
+    "bad_passport": {"uz": "Seriya va raqam noto'g'ri. Ikki harf va yetti raqam bo'lishi kerak, masalan: <i>AA 1234567</i>",
+                     "ru": "Неверная серия и номер. Нужны две буквы и семь цифр, например: <i>AA 1234567</i>",
+                     "en": "The series and number are not valid. Use two letters and seven digits, for example: <i>AA 1234567</i>"},
+    "bad_passport_any": {"uz": "Pasport raqami noto'g'ri. Faqat harf va raqamlardan foydalaning.",
+                         "ru": "Неверный номер паспорта. Используйте только буквы и цифры.",
+                         "en": "That passport number is not valid. Use letters and digits only."},
+    "ask_birth": {"uz": "Tug'ilgan sanangizni kiriting (KK.OO.YYYY).\n\nMasalan: <i>25.03.1990</i>",
+                  "ru": "Введите дату рождения (ДД.ММ.ГГГГ).\n\nНапример: <i>25.03.1990</i>",
+                  "en": "Enter your date of birth (DD.MM.YYYY).\n\nExample: <i>25.03.1990</i>"},
+    "bad_birth": {"uz": "Sana noto'g'ri. KK.OO.YYYY ko'rinishida kiriting, masalan: <i>25.03.1990</i>",
+                  "ru": "Неверная дата. Введите в формате ДД.ММ.ГГГГ, например: <i>25.03.1990</i>",
+                  "en": "That date is not valid. Use DD.MM.YYYY, for example: <i>25.03.1990</i>"},
+    "birth_mismatch": {"uz": "Tug'ilgan sana JShShIRdagi sana ({pinfl_date}) bilan mos kelmadi. Iltimos, tekshirib qayta kiriting.",
+                       "ru": "Дата рождения не совпадает с датой в ПИНФЛ ({pinfl_date}). Проверьте и введите снова.",
+                       "en": "The date of birth doesn't match the one in your PINFL ({pinfl_date}). Please check and enter it again."},
+    "registered": {"uz": "Ro'yxatdan o'tish muvaffaqiyatli yakunlandi!\n<b>{company}</b> profili faollashtirildi.",
+                   "ru": "Регистрация успешно завершена!\nПрофиль <b>{company}</b> активирован.",
+                   "en": "Registration complete!\nYour <b>{company}</b> profile is active."},
+    # ---- main menu ----
+    "menu": {"uz": "Sizga qanday yordam bera olamiz?", "ru": "Чем мы можем вам помочь?", "en": "How can we help you?"},
+    "btn_claim": {"uz": "Sug'urta hodisasi bo'yicha ariza berish", "ru": "Подать заявление по страховому случаю",
+                  "en": "File an insurance claim"},
+    "btn_status": {"uz": "Arizam holati", "ru": "Статус моего заявления", "en": "My claim status"},
+    "btn_profile": {"uz": "Mening profilim", "ru": "Мой профиль", "en": "My profile"},
+    "btn_lang": {"uz": "Tilni o'zgartirish", "ru": "Сменить язык", "en": "Change language"},
+    "btn_menu": {"uz": "Bosh menyu", "ru": "Главное меню", "en": "Main menu"},
+    "btn_edit_profile": {"uz": "Ma'lumotlarni yangilash", "ru": "Обновить данные", "en": "Update my details"},
+    "profile": {"uz": "<b>Mening profilim</b>\n\nF.I.Sh.: {name}\nTelefon: {phone}\nRezident: {resident}\nJShShIR: {pinfl}\nPasport: {passport}\nTug'ilgan sana: {birth}",
+                "ru": "<b>Мой профиль</b>\n\nФ.И.О.: {name}\nТелефон: {phone}\nРезидент: {resident}\nПИНФЛ: {pinfl}\nПаспорт: {passport}\nДата рождения: {birth}",
+                "en": "<b>My profile</b>\n\nName: {name}\nPhone: {phone}\nResident: {resident}\nPINFL: {pinfl}\nPassport: {passport}\nDate of birth: {birth}"},
+    "no_claim": {"uz": "Sizda hozircha ariza yo'q.", "ru": "У вас пока нет заявлений.", "en": "You have no claims yet."},
+    # ---- claim start ----
+    "ask_product": {"uz": "Qaysi sug'urta turi bo'yicha ariza berasiz?", "ru": "По какому виду страхования вы подаёте заявление?",
+                    "en": "Which insurance is your claim for?"},
+    "ask_policy": {"uz": "Sug'urta polisining seriyasi va raqamini kiriting.\n\nMasalan: <i>POL-12345678</i>",
+                   "ru": "Введите серию и номер страхового полиса.\n\nНапример: <i>POL-12345678</i>",
+                   "en": "Enter your insurance policy series and number.\n\nExample: <i>POL-12345678</i>"},
+    "bad_policy": {"uz": "Polis raqami noto'g'ri. Iltimos, polisdagidek kiriting, masalan: <i>POL-12345678</i>",
+                   "ru": "Неверный номер полиса. Введите его как в полисе, например: <i>POL-12345678</i>",
+                   "en": "That policy number is not valid. Please enter it as shown on your policy, for example: <i>POL-12345678</i>"},
+    "policy_first": {"uz": "Hujjatlarni yuborishdan oldin polis raqamini kiriting.", "ru": "Перед отправкой документов введите номер полиса.",
+                     "en": "Please enter the policy number before sending documents."},
     "welcome": {"uz": "<b>{company}</b>\nHurmatli mijoz, assalomu alaykum!\nSug'urta to'lovi bo'yicha hujjatlaringiz shu yerda qabul qilinadi.\n\nQaysi sug'urta turi bo'yicha murojaat qilyapsiz?",
                 "ru": "<b>{company}</b>\nУважаемый клиент, здравствуйте!\nЗдесь принимаются документы для страховой выплаты.\n\nПо какому виду страхования вы обращаетесь?",
                 "en": "<b>{company}</b>\nDear customer, welcome.\nThis is where we receive the documents for your insurance claim.\n\nWhich insurance is your claim for?"},
@@ -40,12 +131,12 @@ UI = {
     "btn_yes": {"uz": "Ha", "ru": "Да", "en": "Yes"},
     "btn_no": {"uz": "Yo'q", "ru": "Нет", "en": "No"},
     "btn_other": {"uz": "Boshqa hujjat", "ru": "Другой документ", "en": "Another document"},
-    "started": {"uz": "Murojaatingiz ro'yxatga olindi.\nMurojaat raqami: <b>{ref}</b>\n\n<b>Kerakli hujjatlar:</b>",
-                "ru": "Ваше обращение зарегистрировано.\nНомер обращения: <b>{ref}</b>\n\n<b>Необходимые документы:</b>",
-                "en": "Your claim has been registered.\nClaim number: <b>{ref}</b>\n\n<b>Documents we need:</b>"},
-    "started_tail": {"uz": "Hujjatlarni rasm yoki PDF ko'rinishida yuboring, bittadan yoki bir nechtasini birga. Har birini tekshirib, natijasini shu yerda yozamiz.",
-                     "ru": "Отправьте документы фото или PDF, по одному или сразу несколько. Мы проверим каждый и сообщим результат здесь.",
-                     "en": "Send the documents as photos or PDF files, one at a time or several together. We'll check each one and let you know here."},
+    "started": {"uz": "Arizangiz ro'yxatga olindi.\nAriza raqami: <b>{ref}</b>\nPolis: <b>{policy}</b>\n\n<b>Kerakli hujjatlar:</b>",
+                "ru": "Ваше заявление зарегистрировано.\nНомер заявления: <b>{ref}</b>\nПолис: <b>{policy}</b>\n\n<b>Необходимые документы:</b>",
+                "en": "Your claim has been registered.\nClaim number: <b>{ref}</b>\nPolicy: <b>{policy}</b>\n\n<b>Documents we need:</b>"},
+    "started_tail": {"uz": "Barcha hujjatlarni bir vaqtda rasm yoki PDF (PDF, JPG, PNG) ko'rinishida yuboring. Har birini avtomatik aniqlab, nima yetishmayotganini shu yerda yozamiz.",
+                     "ru": "Отправьте все документы сразу, фото или PDF (PDF, JPG, PNG). Мы автоматически распознаем каждый и сообщим здесь, чего не хватает.",
+                     "en": "Send all the documents at once as photos or PDF files (PDF, JPG, PNG). We'll recognise each one automatically and tell you here what is missing."},
     "if_needed": {"uz": "kerak bo'lsa", "ru": "при необходимости", "en": "if applicable"},
     "got": {"uz": "{name} qabul qilindi", "ru": "{name}: принято", "en": "{name}: received"},
     "got_but": {"uz": "{name} qabul qilindi, ammo {reason}.", "ru": "{name}: принято, но {reason}.",
@@ -93,11 +184,97 @@ UI = {
               "en": "Sorry, a technical error occurred. Please try again shortly or send /start."},
 }
 
+
+UI.update({
+    "docs_intro": {"uz": "Polis raqami qabul qilindi: <b>{policy}</b>\n\n<b>Quyidagi hujjatlarni yuklang:</b>",
+                   "ru": "Номер полиса принят: <b>{policy}</b>\n\n<b>Загрузите следующие документы:</b>",
+                   "en": "Policy number accepted: <b>{policy}</b>\n\n<b>Please upload the following documents:</b>"},
+    "template_caption": {"uz": "<b>Ariza namunasi.</b> Uni to'ldiring, imzolang va boshqa hujjatlar bilan birga yuklang.",
+                         "ru": "<b>Образец заявления.</b> Заполните его, подпишите и загрузите вместе с остальными документами.",
+                         "en": "<b>Application form.</b> Please fill it in, sign it and upload it with the other documents."},
+    "template_below": {"uz": "namunasi quyida", "ru": "образец ниже", "en": "form below"},
+    "optional": {"uz": "mavjud bo'lsa", "ru": "при наличии", "en": "if any"},
+    "started_tail": {"uz": "Barcha hujjatlarni bir vaqtda rasm yoki PDF ko'rinishida yuboring. Har bir hujjat avtomatik aniqlanadi va tegishli bo'limga joylanadi.\n\nYuklab bo'lgach, «Tekshirish va yuborish» tugmasini bosing.",
+                     "ru": "Отправьте все документы сразу, фото или PDF. Каждый документ будет распознан автоматически и отнесён к нужному разделу.\n\nПосле загрузки нажмите «Проверить и отправить».",
+                     "en": "Send all the documents at once, as photos or PDF files. Each one is recognised automatically and placed in the right section.\n\nWhen you have finished, press \"Review and submit\"."},
+    "btn_review": {"uz": "Tekshirish va yuborish", "ru": "Проверить и отправить", "en": "Review and submit"},
+    "btn_submit": {"uz": "Tasdiqlash va yuborish", "ru": "Подтвердить и отправить", "en": "Confirm and submit"},
+    "btn_add_more": {"uz": "Yana hujjat qo'shish", "ru": "Добавить документы", "en": "Add more documents"},
+    "left": {"uz": "Yana <b>{n} ta</b> majburiy hujjat yetishmayapti.",
+             "ru": "Не хватает обязательных документов: <b>{n}</b>.",
+             "en": "<b>{n}</b> required document(s) still missing."},
+    "left_none": {"uz": "Barcha majburiy hujjatlar yuklandi. Arizani yuborish uchun «Tekshirish va yuborish» tugmasini bosing.",
+                  "ru": "Все обязательные документы загружены. Чтобы отправить заявление, нажмите «Проверить и отправить».",
+                  "en": "All required documents are uploaded. To submit the claim, press \"Review and submit\"."},
+    "review": {"uz": "<b>Arizani yuborishdan oldin ma'lumotlarni tekshiring:</b>\n\nAriza beruvchi: <b>{name}</b>\nPolis raqami: <b>{policy}</b>\n\n<b>Yuklangan hujjatlar:</b>",
+               "ru": "<b>Проверьте данные перед отправкой заявления:</b>\n\nЗаявитель: <b>{name}</b>\nНомер полиса: <b>{policy}</b>\n\n<b>Загруженные документы:</b>",
+               "en": "<b>Please check the details before submitting:</b>\n\nApplicant: <b>{name}</b>\nPolicy number: <b>{policy}</b>\n\n<b>Uploaded documents:</b>"},
+    "review_count": {"uz": "{n} ta fayl", "ru": "файлов: {n}", "en": "{n} file(s)"},
+    "review_missing_req": {"uz": "yuklanmagan (majburiy)", "ru": "не загружено (обязательно)", "en": "not uploaded (required)"},
+    "review_missing_opt": {"uz": "yuklanmagan", "ru": "не загружено", "en": "not uploaded"},
+    "review_unknown": {"uz": "Turi aniqlanmagan fayllar: {n} ta. Ularni mutaxassisimiz ko'rib chiqadi.",
+                       "ru": "Файлы без определённого типа: {n}. Их рассмотрит наш специалист.",
+                       "en": "Files we couldn't sort: {n}. One of our specialists will review them."},
+    "review_problems": {"uz": "Sifati past yoki o'qilmaydigan fayllar: {n} ta. Ularni aniqroq qilib qayta yuborishingizni so'raymiz.",
+                        "ru": "Файлы низкого качества или нечитаемые: {n}. Просим отправить их повторно в лучшем качестве.",
+                        "en": "Files of low quality or unreadable: {n}. Please send them again more clearly."},
+    "review_need": {"uz": "Arizani yuborish uchun majburiy hujjatlarni ham yuklang.",
+                    "ru": "Чтобы отправить заявление, загрузите обязательные документы.",
+                    "en": "Please upload the required documents to submit the claim."},
+    "review_ok": {"uz": "Ma'lumotlar to'g'ri bo'lsa, «Tasdiqlash va yuborish» tugmasini bosing.",
+                  "ru": "Если всё верно, нажмите «Подтвердить и отправить».",
+                  "en": "If everything is correct, press \"Confirm and submit\"."},
+    "add_more": {"uz": "Qo'shimcha hujjatlarni shu yerga yuboring. Tugatgach, «Tekshirish va yuborish» tugmasini bosing.",
+                 "ru": "Отправьте дополнительные документы сюда. Затем нажмите «Проверить и отправить».",
+                 "en": "Send the additional documents here. Then press \"Review and submit\"."},
+    "accepted": {"uz": "<b>Arizangiz muvaffaqiyatli qabul qilindi!</b>\n\nMurojaat raqami: <b>{ref}</b>\nHolati: Ko'rib chiqishga qabul qilindi\n\nMutaxassislarimiz hujjatlarni o'rganib chiqishmoqda. Har qanday o'zgarish bo'yicha sizga xabar beriladi.",
+                 "ru": "<b>Ваше заявление успешно принято!</b>\n\nНомер обращения: <b>{ref}</b>\nСтатус: Принято к рассмотрению\n\nНаши специалисты изучают документы. Об изменениях мы сообщим вам.",
+                 "en": "<b>Your claim has been received.</b>\n\nReference number: <b>{ref}</b>\nStatus: Accepted for review\n\nOur specialists are reviewing the documents. We will let you know of any change."},
+    "status_line": {"uz": "Murojaat raqami: <b>{ref}</b>\nPolis raqami: {policy}\nHolati: <b>{status}</b>",
+                    "ru": "Номер обращения: <b>{ref}</b>\nНомер полиса: {policy}\nСтатус: <b>{status}</b>",
+                    "en": "Reference number: <b>{ref}</b>\nPolicy number: {policy}\nStatus: <b>{status}</b>"},
+    "st_collecting": {"uz": "Hujjatlar yig'ilmoqda, hali yuborilmagan", "ru": "Сбор документов, ещё не отправлено",
+                      "en": "Collecting documents, not submitted yet"},
+    "st_in_review": {"uz": "Ko'rib chiqilmoqda", "ru": "На рассмотрении", "en": "Under review"},
+    "st_closed": {"uz": "Yakunlangan", "ru": "Завершено", "en": "Closed"},
+    "already_sent": {"uz": "Bu ariza allaqachon yuborilgan.", "ru": "Это заявление уже отправлено.", "en": "This claim has already been submitted."},
+    "no_open_claim": {"uz": "Hujjat yuborish uchun avval ariza oching.", "ru": "Чтобы отправить документы, сначала откройте заявление.",
+                      "en": "To send documents, please open a claim first."},
+    "continue": {"uz": "Sizda yuborilmagan ariza bor (polis <b>{policy}</b>).\nUni davom ettirasizmi yoki yangi ariza ochasizmi?",
+                 "ru": "У вас есть неотправленное заявление (полис <b>{policy}</b>).\nПродолжить его или открыть новое?",
+                 "en": "You have a claim that hasn't been submitted (policy <b>{policy}</b>).\nWould you like to continue it or open a new one?"},
+    "btn_new": {"uz": "Yangi ariza", "ru": "Новое заявление", "en": "New claim"},
+    "help": {"uz": "<b>{company}</b> sug'urta hodisasi bo'yicha arizalarni shu yerda qabul qiladi.\n\n"
+                   "1. Bosh menyuda «Sug'urta hodisasi bo'yicha ariza berish» tugmasini bosing.\n"
+                   "2. Polis raqamini kiriting.\n"
+                   "3. Barcha hujjatlarni bir yo'la yuklang.\n"
+                   "4. «Tekshirish va yuborish», so'ng «Tasdiqlash va yuborish» tugmasini bosing.\n\n"
+                   "/menu — bosh menyu\n/check — arizam holati\n/lang — tilni o'zgartirish",
+             "ru": "<b>{company}</b> принимает здесь заявления по страховым случаям.\n\n"
+                   "1. В главном меню нажмите «Подать заявление по страховому случаю».\n"
+                   "2. Введите номер полиса.\n"
+                   "3. Загрузите все документы сразу.\n"
+                   "4. Нажмите «Проверить и отправить», затем «Подтвердить и отправить».\n\n"
+                   "/menu — главное меню\n/check — статус заявления\n/lang — сменить язык",
+             "en": "<b>{company}</b> receives insurance claims here.\n\n"
+                   "1. In the main menu, press \"File an insurance claim\".\n"
+                   "2. Enter your policy number.\n"
+                   "3. Upload all the documents at once.\n"
+                   "4. Press \"Review and submit\", then \"Confirm and submit\".\n\n"
+                   "/menu — main menu\n/check — claim status\n/lang — change language"},
+})
+
+
 COMMANDS = {
-    "uz": [("start", "Boshlash"), ("check", "Nima yetishmaydi?"), ("new", "Yangi murojaat"), ("lang", "Tilni o'zgartirish"), ("help", "Yordam")],
-    "ru": [("start", "Начать"), ("check", "Чего не хватает?"), ("new", "Новое обращение"), ("lang", "Сменить язык"), ("help", "Помощь")],
-    "en": [("start", "Start"), ("check", "What's missing?"), ("new", "New claim"), ("lang", "Change language"), ("help", "Help")],
+    "uz": [("start", "Boshlash"), ("menu", "Bosh menyu"), ("new", "Yangi ariza"), ("check", "Arizam holati"),
+           ("lang", "Tilni o'zgartirish"), ("help", "Yordam")],
+    "ru": [("start", "Начать"), ("menu", "Главное меню"), ("new", "Новое заявление"), ("check", "Статус заявления"),
+           ("lang", "Сменить язык"), ("help", "Помощь")],
+    "en": [("start", "Start"), ("menu", "Main menu"), ("new", "New claim"), ("check", "Claim status"),
+           ("lang", "Change language"), ("help", "Help")],
 }
+
+REG_STEPS = ("reg_name", "reg_confirm", "reg_phone", "reg_resident", "reg_pinfl", "reg_passport", "reg_birth")
 
 
 @dataclass
@@ -105,6 +282,8 @@ class Out:
     text: str
     buttons: list[list[tuple[str, str]]] = field(default_factory=list)   # rows of (label, callback_data)
     reply_to: int | None = None   # Telegram message id this answers
+    keyboard: str | None = None   # "contact:<label>" shows a share-phone button; "remove" hides it
+    document: str | None = None   # path of a file to send, with ``text`` as its caption
 
 
 @dataclass
@@ -124,130 +303,403 @@ def esc(s) -> str:
     return html.escape(str(s), quote=False)
 
 
+# ---- validators (pure functions, tested on their own) ------------------------
+def clean_name(text: str) -> str | None:
+    name = re.sub(r"\s+", " ", (text or "").strip())
+    if not (5 <= len(name) <= 100) or not NAME_RE.match(name):
+        return None
+    return name
+
+
+def clean_phone(text: str) -> str | None:
+    digits = re.sub(r"\D", "", text or "")
+    if len(digits) == 9:
+        digits = "998" + digits
+    if digits.startswith("998"):
+        if len(digits) != 12:
+            return None
+        return f"+998 {digits[3:5]} {digits[5:8]} {digits[8:10]} {digits[10:12]}"
+    if 10 <= len(digits) <= 15 and (text or "").strip().startswith("+"):
+        return "+" + digits   # a foreign number, typed with its country code
+    return None
+
+
+def pinfl_birth_date(pinfl: str) -> date | None:
+    """A PINFL is 14 digits: century/sex, then the birth date as DDMMYY."""
+    if not re.fullmatch(r"\d{14}", pinfl or ""):
+        return None
+    century = {"1": 1800, "2": 1800, "3": 1900, "4": 1900, "5": 2000, "6": 2000}.get(pinfl[0])
+    if century is None:
+        return None
+    try:
+        born = date(century + int(pinfl[5:7]), int(pinfl[3:5]), int(pinfl[1:3]))
+    except ValueError:
+        return None
+    return born if born <= date.today() else None
+
+
+def clean_passport(text: str, resident: bool) -> str | None:
+    raw = re.sub(r"\s+", " ", (text or "").strip().upper())
+    m = PASSPORT_UZ_RE.match(raw)
+    if m:
+        return f"{m.group(1)} {m.group(2)}"
+    if not resident and PASSPORT_ANY_RE.match(raw.replace(" ", "")):
+        return raw.replace(" ", "")
+    return None
+
+
+def clean_birth(text: str) -> date | None:
+    raw = re.sub(r"[/\-, ]", ".", (text or "").strip())
+    try:
+        born = datetime.strptime(raw, "%d.%m.%Y").date()
+    except ValueError:
+        return None
+    today = date.today()
+    if born > today or born.year < today.year - 120:
+        return None
+    return born
+
+
+def clean_policy(text: str) -> str | None:
+    raw = re.sub(r"\s+", " ", (text or "").strip())
+    return raw.upper() if POLICY_RE.match(raw) else None
+
+
+def _mask(value: str | None, keep: int = 4) -> str:
+    if not value:
+        return "—"
+    v = value.replace(" ", "")
+    return "•" * max(0, len(v) - keep) + v[-keep:]
+
+
 class TelegramFlow:
     def __init__(self, service: ClaimsService):
         self.svc = service
         self.store = service.store
 
-    # ---- language ---------------------------------------------------------------
+    # ---- helpers ------------------------------------------------------------------
     @property
     def langs(self) -> list[str]:
-        return langs_for(self.svc.settings.reply_language)
-
-    def lang(self, chat_id: str, hint: str | None = None) -> str:
-        """The chat's chosen language, else a guess from the Telegram app's language."""
-        chosen = self.store.tg_lang(chat_id)
-        if chosen in self.langs:
-            return chosen
-        hint = (hint or "").lower()[:2]
-        return hint if hint in self.langs else self.langs[0]
-
-    def _needs_lang(self, chat_id: str) -> bool:
-        return len(self.langs) > 1 and self.store.tg_lang(chat_id) not in self.langs
-
-    def pick_lang(self) -> list[Out]:
-        text = f"<b>{esc(self.company)}</b>\n" + " / ".join(UI["pick_lang"][l] for l in self.langs)
-        return [Out(text, [[(LANG_NAMES[l], f"l:{l}") for l in self.langs]])]
+        return LANGS
 
     @property
     def company(self) -> str:
         return self.svc.settings.company_name
+
+    def lang(self, chat_id: str, hint: str | None = None) -> str:
+        """The chat's chosen language, else a guess from the Telegram app's language."""
+        chosen = self.store.tg_lang(chat_id)
+        if chosen in LANGS:
+            return chosen
+        hint = (hint or "").lower()[:2]
+        return hint if hint in LANGS else LANGS[0]
 
     def ui(self, key: str, lang: str, **kw) -> str:
         """A UI text with its values escaped (the templates themselves hold the HTML)."""
         kw.setdefault("company", self.company)
         return UI[key][lang].format(**{k: esc(v) for k, v in kw.items()})
 
+    def _step(self, chat_id: str) -> tuple[int | None, dict]:
+        return self.store.tg_get(chat_id)
+
+    def _set_step(self, chat_id: str, step: str | None, claim_id: int | None = None, **extra) -> None:
+        cur_claim, _ = self.store.tg_get(chat_id)
+        pending = {"step": step, **extra} if step else {}
+        self.store.tg_set(chat_id, claim_id if claim_id is not None else cur_claim, pending)
+
+    def registered(self, chat_id: str) -> bool:
+        return bool(self.store.tg_profile(chat_id).get("registered_at"))
+
     def _check_button(self, lang: str) -> list[list[tuple[str, str]]]:
-        return [[(UI["btn_check"][lang], "check")]]
+        return [[(UI["btn_review"][lang], "rv")], [(UI["btn_menu"][lang], "m:menu")]]
 
-    def _product_buttons(self, lang: str) -> list[list[tuple[str, str]]]:
-        return [[(p.name(lang), f"p:{p.id}")] for p in self.svc.products.values()]
+    def _menu_button(self, lang: str) -> list[list[tuple[str, str]]]:
+        return [[(UI["btn_menu"][lang], "m:menu")]]
 
-    # ---- commands -------------------------------------------------------------
-    def start(self, chat_id: str, name: str | None, hint: str | None = None) -> list[Out]:
-        if self._needs_lang(chat_id):
+    @property
+    def product_id(self) -> str:
+        """The checklist the bot uses: TELEGRAM_PRODUCT, else the first one offered on Telegram."""
+        pid = self.svc.settings.telegram_product
+        if pid in self.svc.products:
+            return pid
+        offered = for_channel(self.svc.products, "telegram") or self.svc.products
+        return next(iter(offered))
+
+    # ---- start, language ----------------------------------------------------------
+    def pick_lang(self) -> list[Out]:
+        text = (f"<b>{esc(self.company)}</b>\n\n"
+                "Assalomu alaykum! Iltimos, tilni tanlang.\n"
+                "Здравствуйте! Пожалуйста, выберите язык.\n"
+                "Hello! Please choose a language.")
+        return [Out(text, [[(LANG_NAMES[l], f"l:{l}") for l in LANGS]])]
+
+    def start(self, chat_id: str, name: str | None = None, hint: str | None = None) -> list[Out]:
+        if self.store.tg_lang(chat_id) not in LANGS:
             return self.pick_lang()
-        lang = self.lang(chat_id, hint)
-        claim = self.store.open_claim_for("telegram", chat_id)
-        if claim and claim["product_id"]:
-            return [Out(self.ui("continue", lang, ref=claim["ref"]),
-                        [[(UI["btn_continue"][lang], f"cont:{claim['id']}"), (UI["btn_new"][lang], "new")]])]
-        return [Out(self.ui("welcome", lang), self._product_buttons(lang))]
+        return self._resume(chat_id, hint)
 
     def set_lang(self, chat_id: str, name: str | None, code: str) -> list[Out]:
-        if code not in self.langs:
+        if code not in LANGS:
             return self.pick_lang()
         self.store.tg_set_lang(chat_id, code)
-        return self.start(chat_id, name)
+        return [Out(self.ui("lang_set", code, name=LANG_CHOSEN[code]))] + self._resume(chat_id, code)
 
-    def new(self, chat_id: str, hint: str | None = None) -> list[Out]:
-        self.store.tg_set(chat_id, None)
+    def _resume(self, chat_id: str, hint: str | None = None) -> list[Out]:
+        """Carry on from wherever this chat is: registration, policy number or the menu."""
         lang = self.lang(chat_id, hint)
-        return [Out(self.ui("welcome", lang), self._product_buttons(lang))]
+        if not self.registered(chat_id):
+            _, pending = self._step(chat_id)
+            step = pending.get("step")
+            if step in REG_STEPS and step != "reg_name":
+                return self._ask(chat_id, step, lang)
+            return [Out(self.ui("reg_intro", lang))] + self._ask(chat_id, "reg_name", lang)
+        _, pending = self._step(chat_id)
+        if pending.get("step") == "policy":
+            return self._ask(chat_id, "policy", lang)
+        return self.menu(chat_id, hint)
+
+    def _ask(self, chat_id: str, step: str, lang: str) -> list[Out]:
+        prof = self.store.tg_profile(chat_id)
+        self._set_step(chat_id, step)
+        if step == "reg_name":
+            return [Out(self.ui("ask_name", lang))]
+        if step == "reg_confirm":
+            return [Out(self.ui("confirm_name", lang, name=prof.get("full_name") or ""),
+                        [[(UI["btn_correct"][lang], "rc:y"), (UI["btn_reenter"][lang], "rc:n")]])]
+        if step == "reg_phone":
+            return [Out(self.ui("ask_phone", lang), keyboard="contact:" + UI["btn_share_phone"][lang])]
+        if step == "reg_resident":
+            return [Out(self.ui("ask_resident", lang), [[(UI["btn_yes"][lang], "res:y"), (UI["btn_no"][lang], "res:n")]])]
+        if step == "reg_pinfl":
+            return [Out(self.ui("ask_pinfl", lang))]
+        if step == "reg_passport":
+            return [Out(self.ui("ask_passport_uz" if prof.get("resident") else "ask_passport_any", lang))]
+        if step == "reg_birth":
+            return [Out(self.ui("ask_birth", lang))]
+        if step == "policy":
+            return [Out(self.ui("ask_policy", lang))]
+        return self.menu(chat_id, lang)
+
+    # ---- registration answers -------------------------------------------------------
+    def text(self, chat_id: str, hint: str | None = None, text: str = "") -> list[Out]:
+        """Any plain text message: an answer to the current step, else the menu."""
+        if self.store.tg_lang(chat_id) not in LANGS:
+            return self.pick_lang()
+        lang = self.lang(chat_id, hint)
+        claim_id, pending = self._step(chat_id)
+        step = pending.get("step")
+        prof = self.store.tg_profile(chat_id)
+
+        if step == "reg_name":
+            name = clean_name(text)
+            if not name:
+                return [Out(self.ui("bad_name", lang))]
+            self.store.tg_profile_set(chat_id, full_name=name)
+            return self._ask(chat_id, "reg_confirm", lang)
+        if step == "reg_confirm":
+            return self._ask(chat_id, "reg_confirm", lang)   # answer with the buttons
+        if step == "reg_phone":
+            return self.phone(chat_id, hint, text, own=True)
+        if step == "reg_resident":
+            return self._ask(chat_id, "reg_resident", lang)
+        if step == "reg_pinfl":
+            pinfl = re.sub(r"\D", "", text or "")
+            born = pinfl_birth_date(pinfl)
+            if not born:
+                return [Out(self.ui("bad_pinfl", lang))]
+            self.store.tg_profile_set(chat_id, pinfl=pinfl)
+            return self._ask(chat_id, "reg_passport", lang)
+        if step == "reg_passport":
+            passport = clean_passport(text, bool(prof.get("resident")))
+            if not passport:
+                return [Out(self.ui("bad_passport" if prof.get("resident") else "bad_passport_any", lang))]
+            self.store.tg_profile_set(chat_id, passport=passport)
+            return self._ask(chat_id, "reg_birth", lang)
+        if step == "reg_birth":
+            born = clean_birth(text)
+            if not born:
+                return [Out(self.ui("bad_birth", lang))]
+            from_pinfl = pinfl_birth_date(prof.get("pinfl") or "")
+            if from_pinfl and from_pinfl != born:
+                return [Out(self.ui("birth_mismatch", lang, pinfl_date=from_pinfl.strftime("%d.%m.%Y")))]
+            self.store.tg_profile_set(chat_id, birth_date=born.strftime("%d.%m.%Y"),
+                                      registered_at=datetime.now().isoformat(timespec="seconds"))
+            self._set_step(chat_id, None)
+            return [Out(self.ui("registered", lang))] + self.menu(chat_id, hint)
+        if step == "policy":
+            policy = clean_policy(text)
+            if not policy:
+                return [Out(self.ui("bad_policy", lang))]
+            return self._claim_started(chat_id, claim_id, policy, lang, hint)
+        if not self.registered(chat_id):
+            return self._resume(chat_id, hint)
+        return self.menu(chat_id, hint)
+
+    def phone(self, chat_id: str, hint: str | None, number: str, own: bool) -> list[Out]:
+        """A typed number, or a contact shared with the button (own = it is the sender's)."""
+        lang = self.lang(chat_id, hint)
+        _, pending = self._step(chat_id)
+        if pending.get("step") != "reg_phone":
+            return self._resume(chat_id, hint)
+        if not own:
+            return [Out(self.ui("not_own_contact", lang), keyboard="contact:" + UI["btn_share_phone"][lang])]
+        phone = clean_phone(number if number.strip().startswith("+") or len(re.sub(r"\D", "", number)) <= 9
+                            else "+" + re.sub(r"\D", "", number))
+        if not phone:
+            return [Out(self.ui("bad_phone", lang), keyboard="contact:" + UI["btn_share_phone"][lang])]
+        self.store.tg_profile_set(chat_id, phone=phone)
+        return [Out(self.ui("phone_saved", lang, phone=phone), keyboard="remove")] + self._ask(chat_id, "reg_resident", lang)
+
+    def _confirm_name(self, chat_id: str, ok: bool, hint: str | None) -> list[Out]:
+        lang = self.lang(chat_id, hint)
+        _, pending = self._step(chat_id)
+        if pending.get("step") != "reg_confirm":
+            return self._resume(chat_id, hint)
+        return self._ask(chat_id, "reg_phone" if ok else "reg_name", lang)
+
+    def _resident(self, chat_id: str, yes: bool, hint: str | None) -> list[Out]:
+        lang = self.lang(chat_id, hint)
+        _, pending = self._step(chat_id)
+        if pending.get("step") != "reg_resident":
+            return self._resume(chat_id, hint)
+        self.store.tg_profile_set(chat_id, resident=1 if yes else 0, **({} if yes else {"pinfl": None}))
+        return self._ask(chat_id, "reg_pinfl" if yes else "reg_passport", lang)
+
+    # ---- menu -------------------------------------------------------------------------
+    def menu(self, chat_id: str, hint: str | None = None) -> list[Out]:
+        if not self.registered(chat_id):
+            return self._resume(chat_id, hint)
+        lang = self.lang(chat_id, hint)
+        _, pending = self._step(chat_id)
+        if pending.get("step"):
+            self._set_step(chat_id, None)
+        return [Out(self.ui("menu", lang), [
+            [(UI["btn_claim"][lang], "m:claim")],
+            [(UI["btn_status"][lang], "check")],
+            [(UI["btn_profile"][lang], "m:profile"), (UI["btn_lang"][lang], "m:lang")],
+        ])]
+
+    def profile(self, chat_id: str, hint: str | None = None) -> list[Out]:
+        if not self.registered(chat_id):
+            return self._resume(chat_id, hint)
+        lang = self.lang(chat_id, hint)
+        p = self.store.tg_profile(chat_id)
+        yes_no = UI["btn_yes"][lang] if p.get("resident") else UI["btn_no"][lang]
+        text = self.ui("profile", lang, name=p.get("full_name") or "—", phone=p.get("phone") or "—", resident=yes_no,
+                       pinfl=_mask(p.get("pinfl")), passport=_mask(p.get("passport")), birth=p.get("birth_date") or "—")
+        return [Out(text, [[(UI["btn_edit_profile"][lang], "m:rereg")], [(UI["btn_menu"][lang], "m:menu")]])]
+
+    def reregister(self, chat_id: str, hint: str | None = None) -> list[Out]:
+        lang = self.lang(chat_id, hint)
+        self.store.tg_profile_clear(chat_id)
+        return self._ask(chat_id, "reg_name", lang)
 
     def help(self, chat_id: str = "", hint: str | None = None) -> list[Out]:
-        lang = self.lang(chat_id, hint) if chat_id else self.langs[0]
-        return [Out(self.ui("help", lang), self._check_button(lang))]
+        lang = self.lang(chat_id, hint) if chat_id else LANGS[0]
+        return [Out(self.ui("help", lang), [[(UI["btn_menu"][lang], "m:menu")]])]
 
-    def text(self, chat_id: str, hint: str | None = None) -> list[Out]:
-        """Any plain text message."""
-        claim = self._current_claim(chat_id)
-        if claim is None or not claim["product_id"]:
-            return self.start(chat_id, None, hint)
-        return self.help(chat_id, hint)
-
-    def _current_claim(self, chat_id: str):
-        claim_id, _ = self.store.tg_get(chat_id)
-        claim = self.store.claim(claim_id) if claim_id else None
-        if claim is None or claim["status"] not in ("collecting", "complete"):
-            claim = self.store.open_claim_for("telegram", chat_id)
-        return claim
-
-    def choose_product(self, chat_id: str, name: str | None, product_id: str, hint: str | None = None) -> list[Out]:
+    # ---- a new claim: policy number, then all documents at once ---------------------
+    def claim_menu(self, chat_id: str, hint: str | None = None) -> list[Out]:
+        """"File an insurance claim": continue an unsent claim, or start one."""
+        if not self.registered(chat_id):
+            return self._resume(chat_id, hint)
         lang = self.lang(chat_id, hint)
-        if product_id not in self.svc.products:
-            return [Out(self.ui("choose_first", lang), self._product_buttons(lang))]
-        claim_id, pending = self.store.tg_get(chat_id)
+        claim = self._current_claim(chat_id)
+        if claim is not None and claim["policy_no"]:
+            return [Out(self.ui("continue", lang, policy=claim["policy_no"]),
+                        [[(UI["btn_continue"][lang], f"cont:{claim['id']}")], [(UI["btn_new"][lang], "new")]])]
+        return self.new(chat_id, hint)
+
+    def new(self, chat_id: str, hint: str | None = None) -> list[Out]:
+        if self.store.tg_lang(chat_id) not in LANGS:
+            return self.pick_lang()
+        if not self.registered(chat_id):
+            return self._resume(chat_id, hint)
+        lang = self.lang(chat_id, hint)
+        claim = self._current_claim(chat_id)
+        if claim is None or claim["policy_no"] or self.store.files(claim["id"]):
+            prof = self.store.tg_profile(chat_id)
+            claim = self.store.create_claim("telegram", chat_id, prof.get("full_name"), None,
+                                            ref_prefix=self.svc.settings.telegram_ref_prefix or "APX")
+            self.svc.set_product(claim["id"], self.product_id)
+        self.store.tg_set(chat_id, claim["id"], {"step": "policy"})
+        return [Out(self.ui("ask_policy", lang))]
+
+    def _claim_started(self, chat_id: str, claim_id: int | None, policy: str, lang: str, hint: str | None) -> list[Out]:
         claim = self.store.claim(claim_id) if claim_id else None
-        if claim is None or claim["product_id"] or claim["status"] != "collecting":
-            claim = self.store.create_claim("telegram", chat_id, name, None)
-        self.svc.set_product(claim["id"], product_id)
-        self.store.tg_set(chat_id, claim["id"])
-        product = self.svc.products[product_id]
-        lines = [self.ui("started", lang, ref=claim["ref"])]
-        for d in product.documents:
-            if not d.required:
-                continue
-            extra = f" ({UI['if_needed'][lang]})" if d.when else ""
-            lines.append(f"• {esc(d.name(lang))}{extra}")
+        if not claim or claim["contact"] != chat_id or claim["status"] not in ("collecting", "complete"):
+            return self.new(chat_id, hint)
+        if not claim["product_id"]:
+            self.svc.set_product(claim["id"], self.product_id)
+            claim = self.store.claim(claim["id"])
+        self.store.update_claim(claim["id"], policy_no=policy)
+        self._set_step(chat_id, None, claim["id"])
+        product = self.svc.products[claim["product_id"]]
+        template = self.template_path(product)
+        lines = [self.ui("docs_intro", lang, policy=policy)]
+        for i, d in enumerate(product.documents, 1):
+            extra = f" ({UI['optional'][lang]})" if not d.required or d.when else ""
+            if template and d.id == "application":
+                extra = f" ({UI['template_below'][lang]})"
+            lines.append(f"{i}. {esc(d.name(lang))}{extra}")
         lines += ["", self.ui("started_tail", lang)]
-        outs = [Out("\n".join(lines), self._check_button(lang))]
-        # files that arrived before the product was chosen
-        if self.store.files(claim["id"]):
-            outs += self.check(chat_id, hint)
+        outs = [Out("\n".join(lines), [] if template else self._menu_button(lang))]
+        if template:
+            outs.append(Out(self.ui("template_caption", lang), self._menu_button(lang), document=str(template)))
         return outs
+
+    def template_path(self, product):
+        """The product's application form, if it has one and the file is uploaded."""
+        name = getattr(product, "application_template", None)
+        if not name:
+            return None
+        path = self.svc.settings.templates_dir / name
+        return path if path.is_file() else None
 
     def continue_claim(self, chat_id: str, claim_id: int, hint: str | None = None) -> list[Out]:
         claim = self.store.claim(claim_id)
-        if not claim or claim["contact"] != chat_id:
-            return self.new(chat_id, hint)
+        if not claim or claim["contact"] != chat_id or claim["status"] not in ("collecting", "complete"):
+            return self.claim_menu(chat_id, hint)
         self.store.tg_set(chat_id, claim["id"])
-        return self.check(chat_id, hint)
+        return self.review(chat_id, hint)
 
-    # ---- files ----------------------------------------------------------------
+    def _current_claim(self, chat_id: str):
+        """The claim this chat is filling in (not yet submitted), if any."""
+        claim_id, _ = self.store.tg_get(chat_id)
+        claim = self.store.claim(claim_id) if claim_id else None
+        if claim is None or claim["contact"] != chat_id or claim["status"] not in ("collecting", "complete"):
+            claim = self.store.open_claim_for("telegram", chat_id)
+        return claim
+
+    # ---- files ----------------------------------------------------------------------
+    def files(self, chat_id: str, name: str | None, items: list[Incoming], hint: str | None = None) -> list[Out]:
+        """Documents: accepted once registered and the claim has a policy number."""
+        if self.store.tg_lang(chat_id) not in LANGS:
+            return self.pick_lang()
+        lang = self.lang(chat_id, hint)
+        first = items[0].message_id if items else None
+        if not self.registered(chat_id):
+            outs = self._resume(chat_id, hint)
+            outs[0].reply_to = first
+            return outs
+        _, pending = self._step(chat_id)
+        if pending.get("step") == "policy":
+            return [Out(self.ui("policy_first", lang), reply_to=first)] + self._ask(chat_id, "policy", lang)
+        claim = self._current_claim(chat_id)
+        if claim is None or not claim["policy_no"]:
+            return [Out(self.ui("no_open_claim", lang), [[(UI["btn_claim"][lang], "m:claim")]], first)]
+        if not claim["product_id"]:
+            self.svc.set_product(claim["id"], self.product_id)
+            claim = self.store.claim(claim["id"])
+        return self._ingest(chat_id, claim, items, lang)
+
     def file(self, chat_id: str, name: str | None, filename: str, data: bytes, mime: str | None,
              hint: str | None = None, message_id: int | None = None) -> list[Out]:
         return self.files(chat_id, name, [Incoming(filename, data, mime, message_id)], hint)
 
-    def files(self, chat_id: str, name: str | None, items: list[Incoming], hint: str | None = None) -> list[Out]:
-        """Handle one file or an album: one answer for the batch, plus a
-        question for each file that wasn't recognised."""
-        lang = self.lang(chat_id, hint)
-        claim = self._current_claim(chat_id)
-        if claim is None:
-            claim = self.store.create_claim("telegram", chat_id, name, None)
-            self.store.tg_set(chat_id, claim["id"])
+    def _ingest(self, chat_id: str, claim, items: list[Incoming], lang: str) -> list[Out]:
+        """One answer for the batch, plus a question for each file that wasn't recognised."""
+        self.store.tg_set(chat_id, claim["id"])
         if len(items) == 1:
             results = [self.svc.ingest_file(claim, items[0].filename, items[0].data, items[0].mime)]
         else:   # recognise the files of an album side by side
@@ -255,8 +707,6 @@ class TelegramFlow:
                 results = list(pool.map(lambda it: self.svc.ingest_file(claim, it.filename, it.data, it.mime), items))
         first = items[0].message_id
         product = self.svc.product(claim)
-        if product is None:
-            return [Out(self.ui("saved_first", lang, n=len(items)), self._product_buttons(lang), first)]
 
         single = len(items) == 1
         lines: list[str] = []
@@ -309,6 +759,8 @@ class TelegramFlow:
         claim = self.store.claim(f["claim_id"]) if f else None
         if not claim or claim["contact"] != chat_id:
             return []
+        if claim["status"] not in ("collecting", "complete"):
+            return [Out(self.ui("already_sent", lang), self._menu_button(lang))]
         product = self.svc.product(claim)
         if doc_id == "-" or product is None or product.document(doc_id) is None:
             self.svc.set_file_types(file_id, [], by_staff=False)
@@ -318,47 +770,145 @@ class TelegramFlow:
         text = self.ui("saved_as", lang, name=product.document(doc_id).name(lang)) + "\n\n" + self._progress(claim["id"], lang)
         return [Out(text, self._check_button(lang))]
 
-    # ---- checking ---------------------------------------------------------------
-    def check(self, chat_id: str, hint: str | None = None) -> list[Out]:
+    # ---- review and submit ------------------------------------------------------------
+    def review(self, chat_id: str, hint: str | None = None) -> list[Out]:
+        lang = self.lang(chat_id, hint)
+        if not self.registered(chat_id):
+            return self._resume(chat_id, hint)
+        claim = self._current_claim(chat_id)
+        if claim is None or not claim["policy_no"]:
+            return self.status(chat_id, hint)
+        product = self.svc.product(claim)
+        result = self.svc.check(claim["id"])
+        counts: dict[str, int] = {}
+        for f in self.store.files(claim["id"]):
+            if f["duplicate_of"] or set(_json_list(f["problems"])) & BLOCKING:
+                continue
+            for d in _json_list(f["doc_types"]):
+                counts[d] = counts.get(d, 0) + 1
+        prof = self.store.tg_profile(chat_id)
+        lines = [self.ui("review", lang, name=prof.get("full_name") or claim["contact_name"] or "—", policy=claim["policy_no"])]
+        for i, d in enumerate(product.documents, 1):
+            n = counts.get(d.id, 0)
+            if n:
+                state = self.ui("review_count", lang, n=n)
+            else:
+                required = d.required and not d.when
+                state = self.ui("review_missing_req" if required else "review_missing_opt", lang)
+            lines.append(f"{i}. {esc(d.name(lang))}: {state}")
+        notes = []
+        if result.unrecognised:
+            notes.append(self.ui("review_unknown", lang, n=len(result.unrecognised)))
+        if result.problem_files:
+            notes.append(self.ui("review_problems", lang, n=len(result.problem_files)))
+        if result.missing:
+            notes.append(self.ui("review_need", lang))
+            buttons = [[(UI["btn_add_more"][lang], "add")], [(UI["btn_menu"][lang], "m:menu")]]
+        else:
+            notes.append(self.ui("review_ok", lang))
+            buttons = [[(UI["btn_submit"][lang], f"sub:{claim['id']}")], [(UI["btn_add_more"][lang], "add")]]
+        lines += [""] + notes
+        return [Out("\n".join(lines), buttons)]
+
+    def add_more(self, chat_id: str, hint: str | None = None) -> list[Out]:
         lang = self.lang(chat_id, hint)
         claim = self._current_claim(chat_id)
-        if claim is None or not claim["product_id"]:
-            return [Out(self.ui("choose_first", lang), self._product_buttons(lang))]
+        if claim is None or not claim["policy_no"]:
+            return self.claim_menu(chat_id, hint)
+        return [Out(self.ui("add_more", lang), self._check_button(lang))]
+
+    def submit(self, chat_id: str, claim_id: int, hint: str | None = None) -> list[Out]:
+        lang = self.lang(chat_id, hint)
+        claim = self.store.claim(claim_id)
+        if not claim or claim["contact"] != chat_id:
+            return self.menu(chat_id, hint)
+        if claim["status"] not in ("collecting", "complete"):
+            return [Out(self.ui("already_sent", lang) + "\n\n" + self._status_text(claim, lang), self._menu_button(lang))]
         result = self.svc.check(claim["id"])
-        if result and result.maybe_missing:
-            _, qid = result.maybe_missing[0]
-            product = self.svc.product(claim)
-            return [Out(esc(product.question(qid, lang)),
-                        [[(UI["btn_yes"][lang], f"q:{qid}:y"), (UI["btn_no"][lang], f"q:{qid}:n")]])]
-        text = self.svc.reply_for(claim["id"], "telegram", lang)
-        self.svc.log_outgoing(claim["id"], "telegram", chat_id, None, re.sub(r"</?b>", "", html.unescape(text)), "sent")
-        result = self.svc.check(claim["id"])
-        return [Out(text, [] if result.complete else self._check_button(lang))]
+        if result is None or result.missing:
+            self.store.tg_set(chat_id, claim["id"])
+            return self.review(chat_id, hint)
+        self.store.update_claim(claim["id"], status="in_review")
+        self._set_step(chat_id, None, claim["id"])
+        text = self.ui("accepted", lang, ref=claim["ref"])
+        self.svc.log_outgoing(claim["id"], "telegram", chat_id, None, _plain(text), "sent")
+        for cb in getattr(self.svc, "on_submit", []):
+            try:
+                cb(self.store.claim(claim["id"]))
+            except Exception:  # pragma: no cover
+                pass
+        return [Out(text, self._menu_button(lang))]
+
+    def _status_text(self, claim, lang: str) -> str:
+        key = {"collecting": "st_collecting", "complete": "st_collecting", "in_review": "st_in_review"}.get(claim["status"], "st_closed")
+        return self.ui("status_line", lang, ref=claim["ref"], policy=claim["policy_no"] or "—", status=UI[key][lang])
+
+    def status(self, chat_id: str, hint: str | None = None) -> list[Out]:
+        """"My claim status": the unsent claim's review, else the last claim's status."""
+        if self.store.tg_lang(chat_id) not in LANGS:
+            return self.pick_lang()
+        if not self.registered(chat_id):
+            return self._resume(chat_id, hint)
+        lang = self.lang(chat_id, hint)
+        claim = self._current_claim(chat_id)
+        if claim is not None and claim["policy_no"]:
+            return self.review(chat_id, hint)
+        last = self.store.q("SELECT * FROM claims WHERE channel='telegram' AND contact=? AND policy_no IS NOT NULL "
+                            "ORDER BY id DESC LIMIT 1", chat_id)
+        if not last:
+            return [Out(self.ui("no_claim", lang), [[(UI["btn_claim"][lang], "m:claim")], [(UI["btn_menu"][lang], "m:menu")]])]
+        return [Out(self._status_text(last[0], lang), self._menu_button(lang))]
+
+    check = status
 
     def answer(self, chat_id: str, qid: str, yes: bool, hint: str | None = None) -> list[Out]:
         claim = self._current_claim(chat_id)
         if claim is None:
-            return self.new(chat_id, hint)
+            return self.claim_menu(chat_id, hint)
         self.svc.set_answer(claim["id"], qid, yes)
-        return self.check(chat_id, hint)
+        return self.review(chat_id, hint)
 
-    # ---- callback router ----------------------------------------------------------
+    # ---- buttons ----------------------------------------------------------------------
     def callback(self, chat_id: str, name: str | None, data: str, hint: str | None = None) -> list[Out]:
-        if data == "check":
-            return self.check(chat_id, hint)
-        if data == "new":
-            return self.new(chat_id, hint)
+        simple = {"check": self.status, "rv": self.review, "add": self.add_more, "new": self.new}
+        if data in simple:
+            return simple[data](chat_id, hint)
         kind, _, rest = data.partition(":")
-        if kind == "l":
-            return self.set_lang(chat_id, name, rest)
-        if kind == "p":
-            return self.choose_product(chat_id, name, rest, hint)
-        if kind == "cont":
-            return self.continue_claim(chat_id, int(rest), hint)
-        if kind == "t":
-            fid, _, doc = rest.partition(":")
-            return self.tag_file(chat_id, int(fid), doc, hint)
-        if kind == "q":
-            qid, _, yn = rest.rpartition(":")
-            return self.answer(chat_id, qid, yn == "y", hint)
-        return self.help(chat_id, hint)
+        try:
+            if kind == "l":
+                return self.set_lang(chat_id, name, rest)
+            if kind == "rc":
+                return self._confirm_name(chat_id, rest == "y", hint)
+            if kind == "res":
+                return self._resident(chat_id, rest == "y", hint)
+            if kind == "m":
+                if rest == "lang":
+                    return self.pick_lang()
+                return {"menu": self.menu, "claim": self.claim_menu, "profile": self.profile,
+                        "rereg": self.reregister}.get(rest, self.menu)(chat_id, hint)
+            if kind == "cont":
+                return self.continue_claim(chat_id, int(rest), hint)
+            if kind == "sub":
+                return self.submit(chat_id, int(rest), hint)
+            if kind == "t":
+                fid, _, doc = rest.partition(":")
+                return self.tag_file(chat_id, int(fid), doc, hint)
+            if kind == "q":
+                qid, _, yn = rest.rpartition(":")
+                return self.answer(chat_id, qid, yn == "y", hint)
+        except ValueError:
+            pass
+        return self.menu(chat_id, hint) if self.registered(chat_id) else self.start(chat_id, name, hint)
+
+
+def _json_list(raw) -> list:
+    import json
+    try:
+        v = json.loads(raw or "[]")
+    except ValueError:
+        return []
+    return v if isinstance(v, list) else []
+
+
+def _plain(text: str) -> str:
+    return html.unescape(re.sub(r"</?[bi]>", "", text))

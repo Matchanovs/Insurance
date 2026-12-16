@@ -23,7 +23,7 @@ def test_normalize_joins_scripts():
 
 
 def test_both_products_load():
-    assert set(PRODUCTS) == {"vmi", "international"}
+    assert set(PRODUCTS) == {"vmi", "international", "apex_claim"}
     assert VMI.document("prescription").when == "medicines"
     assert INTL.document("sobriety_report").when == "driving_accident"
 
