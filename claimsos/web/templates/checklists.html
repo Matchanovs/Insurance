@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block body %}
+{% for pid, p in products.items() %}<div class="card"><h3 style="margin-top:0">{{ p.name("uz") }} <span class="muted">({{ pid }})</span></h3>
+<table><tr><th>Document</th><th>Needed</th><th>Keywords used to recognise it</th></tr>
+{% for d in p.documents %}<tr><td>{{ d.name("uz") }}<br><span class="muted">{{ d.name("ru") }}</span></td>
+<td>{% if not d.required %}optional{% elif d.when %}if: {{ p.question(d.when, "uz") }}{% else %}always{% endif %}</td>
+<td class="muted">{{ d.keywords|join(", ") }}</td></tr>{% endfor %}</table>
+<p class="muted">Edit config/products/{{ pid }}.yaml to change this list.</p></div>{% endfor %}
+{% endblock %}

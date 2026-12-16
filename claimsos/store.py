@@ -1,0 +1,286 @@
+"""SQLite storage for claims, their files and the messages sent or queued."""
+from __future__ import annotations
+
+import json
+import secrets
+import sqlite3
+import threading
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS claims (
+    id INTEGER PRIMARY KEY,
+    ref TEXT UNIQUE NOT NULL,
+    product_id TEXT,
+    channel TEXT NOT NULL,            -- email | telegram
+    contact TEXT NOT NULL,            -- email address or telegram chat id
+    contact_name TEXT,
+    status TEXT NOT NULL DEFAULT 'collecting',  -- collecting | complete | in_review | closed
+    answers TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_claims_contact ON claims(channel, contact);
+
+CREATE TABLE IF NOT EXISTS files (
+    id INTEGER PRIMARY KEY,
+    claim_id INTEGER NOT NULL REFERENCES claims(id),
+    filename TEXT NOT NULL,
+    mime TEXT,
+    size INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    path TEXT NOT NULL,
+    kind TEXT,
+    doc_types TEXT NOT NULL DEFAULT '[]',
+    auto_doc_types TEXT NOT NULL DEFAULT '[]',
+    set_by_staff INTEGER NOT NULL DEFAULT 0,
+    problems TEXT NOT NULL DEFAULT '[]',
+    duplicate_of INTEGER,
+    text_excerpt TEXT,
+    classified_by TEXT,
+    ai_fields TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_files_claim ON files(claim_id);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY,
+    claim_id INTEGER REFERENCES claims(id),
+    direction TEXT NOT NULL,          -- in | out
+    channel TEXT NOT NULL,
+    address TEXT,
+    subject TEXT,
+    body TEXT,
+    status TEXT NOT NULL,             -- received | outbox | sent | failed
+    external_id TEXT,
+    in_reply_to TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    sent_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_messages_claim ON messages(claim_id);
+
+CREATE TABLE IF NOT EXISTS processed (
+    source TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (source, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS kv (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+
+CREATE TABLE IF NOT EXISTS tg_state (
+    chat_id TEXT PRIMARY KEY,
+    claim_id INTEGER,
+    pending TEXT NOT NULL DEFAULT '{}'
+);
+"""
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Store:
+    def __init__(self, db_path: Path, files_dir: Path):
+        self.db_path = Path(db_path)
+        self.files_dir = Path(files_dir)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.files_dir.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA foreign_keys=ON")
+        self._conn.executescript(SCHEMA)
+        self._migrate()
+        self._conn.commit()
+
+    def _migrate(self) -> None:
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(files)")}
+        if "classified_by" not in cols:
+            self._conn.execute("ALTER TABLE files ADD COLUMN classified_by TEXT")
+        if "ai_fields" not in cols:
+            self._conn.execute("ALTER TABLE files ADD COLUMN ai_fields TEXT NOT NULL DEFAULT '{}'")
+
+    @contextmanager
+    def tx(self):
+        with self._lock:
+            try:
+                yield self._conn
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+
+    def q(self, sql: str, *args) -> list[sqlite3.Row]:
+        with self._lock:
+            return list(self._conn.execute(sql, args))
+
+    def one(self, sql: str, *args) -> sqlite3.Row | None:
+        rows = self.q(sql, *args)
+        return rows[0] if rows else None
+
+    # ---- claims -----------------------------------------------------------
+    def _new_ref(self) -> str:
+        day = datetime.now(timezone.utc).strftime("%y%m%d")
+        while True:
+            ref = f"CLM-{day}-{secrets.randbelow(9000) + 1000}"
+            if not self.one("SELECT 1 FROM claims WHERE ref=?", ref):
+                return ref
+
+    def create_claim(self, channel: str, contact: str, contact_name: str | None, product_id: str | None) -> sqlite3.Row:
+        with self.tx() as c:
+            ref = self._new_ref()
+            ts = now()
+            c.execute(
+                "INSERT INTO claims(ref, product_id, channel, contact, contact_name, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+                (ref, product_id, channel, contact, contact_name, ts, ts),
+            )
+        return self.claim_by_ref(ref)
+
+    def claim(self, claim_id: int) -> sqlite3.Row | None:
+        return self.one("SELECT * FROM claims WHERE id=?", claim_id)
+
+    def claim_by_ref(self, ref: str) -> sqlite3.Row | None:
+        return self.one("SELECT * FROM claims WHERE ref=?", ref.upper())
+
+    def open_claim_for(self, channel: str, contact: str) -> sqlite3.Row | None:
+        return self.one(
+            "SELECT * FROM claims WHERE channel=? AND contact=? AND status IN ('collecting') ORDER BY id DESC LIMIT 1",
+            channel, contact,
+        )
+
+    def list_claims(self, status: str | None = None, limit: int = 200) -> list[sqlite3.Row]:
+        if status:
+            return self.q("SELECT * FROM claims WHERE status=? ORDER BY updated_at DESC LIMIT ?", status, limit)
+        return self.q("SELECT * FROM claims ORDER BY updated_at DESC LIMIT ?", limit)
+
+    def update_claim(self, claim_id: int, **fields) -> None:
+        if "answers" in fields and not isinstance(fields["answers"], str):
+            fields["answers"] = json.dumps(fields["answers"])
+        fields["updated_at"] = now()
+        cols = ", ".join(f"{k}=?" for k in fields)
+        with self.tx() as c:
+            c.execute(f"UPDATE claims SET {cols} WHERE id=?", (*fields.values(), claim_id))
+
+    @staticmethod
+    def answers(claim: sqlite3.Row) -> dict:
+        return json.loads(claim["answers"] or "{}")
+
+    # ---- files ------------------------------------------------------------
+    def save_file_bytes(self, claim_ref: str, sha: str, filename: str, data: bytes) -> Path:
+        safe = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in (filename or "file"))[-80:]
+        folder = self.files_dir / claim_ref
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{sha[:12]}_{safe}"
+        if not path.exists():
+            path.write_bytes(data)
+        return path
+
+    def add_file(self, claim_id: int, **f) -> int:
+        for key in ("doc_types", "auto_doc_types", "problems", "ai_fields"):
+            if key in f and not isinstance(f[key], str):
+                f[key] = json.dumps(f[key])
+        f.setdefault("created_at", now())
+        cols = ", ".join(["claim_id", *f.keys()])
+        marks = ", ".join("?" for _ in range(len(f) + 1))
+        with self.tx() as c:
+            cur = c.execute(f"INSERT INTO files({cols}) VALUES ({marks})", (claim_id, *f.values()))
+            fid = cur.lastrowid
+        self.update_claim(claim_id)
+        return fid
+
+    def files(self, claim_id: int) -> list[sqlite3.Row]:
+        return self.q("SELECT * FROM files WHERE claim_id=? ORDER BY id", claim_id)
+
+    def file(self, file_id: int) -> sqlite3.Row | None:
+        return self.one("SELECT * FROM files WHERE id=?", file_id)
+
+    def file_by_hash(self, claim_id: int, sha: str) -> sqlite3.Row | None:
+        return self.one("SELECT * FROM files WHERE claim_id=? AND sha256=? AND duplicate_of IS NULL", claim_id, sha)
+
+    def set_file_types(self, file_id: int, doc_types: list[str], by_staff: bool) -> None:
+        with self.tx() as c:
+            c.execute(
+                "UPDATE files SET doc_types=?, set_by_staff=? WHERE id=?",
+                (json.dumps(doc_types), 1 if by_staff else 0, file_id),
+            )
+
+    # ---- messages ---------------------------------------------------------
+    def add_message(self, **m) -> int:
+        m.setdefault("created_at", now())
+        cols = ", ".join(m.keys())
+        marks = ", ".join("?" for _ in m)
+        with self.tx() as c:
+            return c.execute(f"INSERT INTO messages({cols}) VALUES ({marks})", tuple(m.values())).lastrowid
+
+    def update_message(self, msg_id: int, **fields) -> None:
+        cols = ", ".join(f"{k}=?" for k in fields)
+        with self.tx() as c:
+            c.execute(f"UPDATE messages SET {cols} WHERE id=?", (*fields.values(), msg_id))
+
+    def messages(self, claim_id: int) -> list[sqlite3.Row]:
+        return self.q("SELECT * FROM messages WHERE claim_id=? ORDER BY id", claim_id)
+
+    def outbox(self) -> list[sqlite3.Row]:
+        return self.q("SELECT m.*, c.ref FROM messages m LEFT JOIN claims c ON c.id=m.claim_id WHERE m.status='outbox' ORDER BY m.id DESC")
+
+    def message(self, msg_id: int) -> sqlite3.Row | None:
+        return self.one("SELECT * FROM messages WHERE id=?", msg_id)
+
+    def last_out_message(self, claim_id: int, channel: str) -> sqlite3.Row | None:
+        return self.one(
+            "SELECT * FROM messages WHERE claim_id=? AND direction='out' AND channel=? ORDER BY id DESC LIMIT 1",
+            claim_id, channel,
+        )
+
+    # ---- dedup ------------------------------------------------------------
+    def mark_processed(self, source: str, external_id: str) -> bool:
+        """Return False if this item was processed before."""
+        try:
+            with self.tx() as c:
+                c.execute("INSERT INTO processed(source, external_id, created_at) VALUES (?,?,?)", (source, external_id, now()))
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+    # ---- telegram conversation state --------------------------------------
+    def tg_get(self, chat_id: str) -> tuple[int | None, dict]:
+        row = self.one("SELECT * FROM tg_state WHERE chat_id=?", chat_id)
+        if not row:
+            return None, {}
+        return row["claim_id"], json.loads(row["pending"] or "{}")
+
+    def tg_set(self, chat_id: str, claim_id: int | None, pending: dict | None = None) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO tg_state(chat_id, claim_id, pending) VALUES (?,?,?) "
+                "ON CONFLICT(chat_id) DO UPDATE SET claim_id=excluded.claim_id, pending=excluded.pending",
+                (chat_id, claim_id, json.dumps(pending or {})),
+            )
+
+    def kv_get(self, key: str, default: str | None = None) -> str | None:
+        row = self.one("SELECT value FROM kv WHERE key=?", key)
+        return row["value"] if row else default
+
+    def kv_set(self, key: str, value: str) -> None:
+        with self.tx() as c:
+            c.execute("INSERT INTO kv(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+    def count_out_today(self, channel: str, address: str) -> int:
+        day = now()[:10]
+        row = self.one(
+            "SELECT COUNT(*) n FROM messages WHERE direction='out' AND channel=? AND address=? AND substr(created_at,1,10)=?",
+            channel, address, day,
+        )
+        return row["n"] if row else 0
+
+    def stats(self) -> dict:
+        rows = self.q("SELECT status, COUNT(*) n FROM claims GROUP BY status")
+        return {r["status"]: r["n"] for r in rows}

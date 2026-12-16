@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ company }} · ClaimsOS</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2433;--muted:#667085;--line:#e4e7ec;--ok:#067647;--bad:#b42318;--warn:#b54708;--accent:#1849a9}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--ink);color:#fff;padding:10px 20px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+header a{color:#fff;text-decoration:none;opacity:.85}header a:hover{opacity:1}header b{font-size:16px;margin-right:12px}
+main{max-width:1150px;margin:20px auto;padding:0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#eef2f6}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.muted{color:var(--muted)}
+.s-collecting{background:#fef0c7}.s-complete{background:#dcfae6}.s-in_review{background:#d1e9ff}.s-closed{background:#eaecf0}
+button,select,input,textarea{font:inherit}button{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer}
+button.ghost{background:#eef2f6;color:var(--ink)}textarea{width:100%;min-height:220px;padding:8px;border:1px solid var(--line);border-radius:6px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:800px){.grid{grid-template-columns:1fr}}
+.banner{background:#fffaeb;border:1px solid #fedf89;padding:10px 14px;border-radius:8px;margin-bottom:16px}
+pre{white-space:pre-wrap;background:#f9fafb;border:1px solid var(--line);padding:10px;border-radius:6px;margin:0}
+a{color:var(--accent)}
+</style></head><body>
+<header><b>ClaimsOS</b><a href="/">Claims</a><a href="/outbox">Outbox</a><a href="/checklists">Checklists</a>
+<span class="muted" style="margin-left:auto;color:#cfd4dc">{{ company }} · email {{ "on" if email_on else "off" }} · Telegram {{ "on" if telegram_on else "off" }}</span></header>
+<main>
+{% if not auto_reply %}<div class="banner">Email replies are <b>not sent automatically</b> (EMAIL_AUTO_REPLY is off). They wait in the <a href="/outbox">Outbox</a> until someone presses Send.</div>{% endif %}
+{% block body %}{% endblock %}
+</main></body></html>
