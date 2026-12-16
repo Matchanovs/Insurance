@@ -42,6 +42,8 @@ async def _run() -> None:
     email_channel = EmailChannel(service)
     app = create_app(service, email_channel)
     log.info("products: %s", ", ".join(service.products))
+    from .maintenance import run as housekeeping
+    housekeeping(service.store)
     log.info("email: %s (auto-reply %s), telegram: %s",
              "on" if settings.email_enabled else "off",
              "ON" if settings.email_auto_reply else "off (outbox only)",
