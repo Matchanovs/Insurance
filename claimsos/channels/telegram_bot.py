@@ -2,16 +2,21 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import time
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ChatAction
+from telegram.error import BadRequest
 from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters)
 
 from ..service import ClaimsService
-from .telegram_flow import Out, TelegramFlow
+from .telegram_flow import COMMANDS, Incoming, Out, TelegramFlow
 
 log = logging.getLogger(__name__)
 MAX_TG_TEXT = 4000
+ALBUM_WAIT = 1.5   # seconds to wait for the rest of an album before answering
 
 
 def _markup(out: Out):
@@ -20,87 +25,145 @@ def _markup(out: Out):
     return InlineKeyboardMarkup([[InlineKeyboardButton(label[:60], callback_data=data[:64]) for label, data in row] for row in out.buttons])
 
 
-async def _send(update: Update, outs: list[Out]) -> None:
-    chat = update.effective_chat
+async def _send(chat, outs: list[Out]) -> None:
     for out in outs:
         text = out.text
         while len(text) > MAX_TG_TEXT:
             await chat.send_message(text[:MAX_TG_TEXT])
             text = text[MAX_TG_TEXT:]
-        await chat.send_message(text, reply_markup=_markup(out))
+        try:
+            await chat.send_message(text, reply_markup=_markup(out), reply_to_message_id=out.reply_to,
+                                    allow_sending_without_reply=True)
+        except BadRequest:
+            await chat.send_message(text, reply_markup=_markup(out))
+
+
+@contextlib.asynccontextmanager
+async def _typing(chat):
+    """Show "typing…" in the chat until the work is done (Telegram clears it after ~5 s)."""
+    async def loop():
+        while True:
+            with contextlib.suppress(Exception):
+                await chat.send_chat_action(ChatAction.TYPING)
+            await asyncio.sleep(4)
+    task = asyncio.create_task(loop())
+    try:
+        yield
+    finally:
+        task.cancel()
 
 
 def build_application(service: ClaimsService) -> Application:
     flow = TelegramFlow(service)
-    lock = asyncio.Lock()   # one update at a time keeps the SQLite state simple
+    locks: dict[str, asyncio.Lock] = {}          # one update at a time per chat
+    albums: dict[tuple[str, str], dict] = {}     # files waiting for the rest of their album
 
-    def who(update: Update) -> tuple[str, str | None]:
+    def who(update: Update) -> tuple[str, str | None, str | None]:
         u = update.effective_user
-        return str(update.effective_chat.id), (u.full_name if u else None)
+        return str(update.effective_chat.id), (u.full_name if u else None), (u.language_code if u else None)
 
     async def run(update: Update, fn, *args):
-        async with lock:
+        chat_id = str(update.effective_chat.id)
+        lock = locks.setdefault(chat_id, asyncio.Lock())
+        async with _typing(update.effective_chat), lock:
             outs = await asyncio.to_thread(fn, *args)
-        await _send(update, outs)
+        await _send(update.effective_chat, outs)
 
     async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-        chat, name = who(update)
-        await run(update, flow.start, chat, name)
+        chat, name, hint = who(update)
+        await run(update, flow.start, chat, name, hint)
 
     async def new(update: Update, ctx):
-        chat, _ = who(update)
-        await run(update, flow.new, chat)
+        chat, _, hint = who(update)
+        await run(update, flow.new, chat, hint)
 
     async def check(update: Update, ctx):
-        chat, _ = who(update)
-        await run(update, flow.check, chat)
+        chat, _, hint = who(update)
+        await run(update, flow.check, chat, hint)
+
+    async def lang(update: Update, ctx):
+        await _send(update.effective_chat, flow.pick_lang())
 
     async def help_(update: Update, ctx):
-        await _send(update, flow.help())
+        chat, _, hint = who(update)
+        await _send(update.effective_chat, flow.help(chat, hint))
+
+    async def handle_files(update: Update, items: list[Incoming]):
+        chat, name, hint = who(update)
+        started = time.monotonic()
+        await run(update, flow.files, chat, name, items, hint)
+        log.info("telegram: %d file(s) answered in %.1fs", len(items), time.monotonic() - started)
 
     async def on_file(update: Update, ctx):
-        chat, name = who(update)
         msg = update.effective_message
-        if msg.document:
-            tg_file = await msg.document.get_file()
-            filename = msg.document.file_name or "document"
-            mime = msg.document.mime_type
-        elif msg.photo:
-            photo = msg.photo[-1]   # biggest size
-            tg_file = await photo.get_file()
-            filename = f"photo_{photo.file_unique_id}.jpg"
-            mime = "image/jpeg"
-        else:
+        async with _typing(update.effective_chat):
+            if msg.document:
+                tg_file = await msg.document.get_file()
+                filename = msg.document.file_name or "document"
+                mime = msg.document.mime_type
+            elif msg.photo:
+                photo = msg.photo[-1]   # biggest size
+                tg_file = await photo.get_file()
+                filename = f"photo_{photo.file_unique_id}.jpg"
+                mime = "image/jpeg"
+            else:
+                return
+            data = bytes(await tg_file.download_as_bytearray())
+        item = Incoming(filename, data, mime, msg.message_id)
+        if not msg.media_group_id:
+            await handle_files(update, [item])
             return
-        data = bytes(await tg_file.download_as_bytearray())
-        await run(update, flow.file, chat, name, filename, data, mime)
+        # an album arrives as separate messages: wait for all of them, answer once
+        key = (str(update.effective_chat.id), msg.media_group_id)
+        entry = albums.setdefault(key, {"items": [], "task": None})
+        entry["items"].append(item)
+        if entry["task"]:
+            entry["task"].cancel()
+
+        async def flush():
+            await asyncio.sleep(ALBUM_WAIT)
+            done = albums.pop(key, None)
+            if done:
+                await handle_files(update, sorted(done["items"], key=lambda i: i.message_id or 0))
+        entry["task"] = asyncio.create_task(flush())
 
     async def on_callback(update: Update, ctx):
         q = update.callback_query
         await q.answer()
-        chat, name = who(update)
-        await run(update, flow.callback, chat, name, q.data or "")
+        with contextlib.suppress(Exception):   # stop old buttons being pressed twice
+            await q.edit_message_reply_markup(None)
+        chat, name, hint = who(update)
+        await run(update, flow.callback, chat, name, q.data or "", hint)
 
     async def on_text(update: Update, ctx):
-        await _send(update, flow.help())
+        chat, _, hint = who(update)
+        await run(update, flow.text, chat, hint)
 
-    app = Application.builder().token(service.settings.telegram_token).build()
+    staff_chat = service.settings.telegram_staff_chat_id
+    loop_holder = {}
+
+    async def post_init(app_):
+        loop_holder["loop"] = asyncio.get_running_loop()
+        try:
+            for code, cmds in COMMANDS.items():
+                commands = [BotCommand(c, d) for c, d in cmds]
+                if code == flow.langs[0]:
+                    await app_.bot.set_my_commands(commands)
+                await app_.bot.set_my_commands(commands, language_code=code)
+        except Exception as exc:  # pragma: no cover - network
+            log.warning("could not set the bot's command menu: %s", exc)
+
+    app = Application.builder().token(service.settings.telegram_token).concurrent_updates(True).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("new", new))
     app.add_handler(CommandHandler("check", check))
+    app.add_handler(CommandHandler("lang", lang))
     app.add_handler(CommandHandler("help", help_))
     app.add_handler(MessageHandler(filters.Document.ALL | filters.PHOTO, on_file))
     app.add_handler(CallbackQueryHandler(on_callback))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
 
-    staff_chat = service.settings.telegram_staff_chat_id
     if staff_chat:
-        loop_holder = {}
-
-        async def _remember_loop(app_):
-            loop_holder["loop"] = asyncio.get_running_loop()
-        app.post_init = _remember_loop
-
         def notify_complete(claim):
             loop = loop_holder.get("loop")
             if not loop:

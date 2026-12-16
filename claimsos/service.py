@@ -5,12 +5,13 @@ import hashlib
 import json
 import logging
 import sqlite3
+import time
 from dataclasses import dataclass
 
 from . import classify as clf
 from .checker import CheckResult, FileInfo, check_claim
 from .config import Settings
-from .extract import extract
+from .extract import extract, kind_for
 from .gemini import GeminiClassifier, GeminiError
 from .products import Product, load_products
 from .replies import build_reply
@@ -41,12 +42,21 @@ class ClaimsService:
     def _classify(self, product: Product, filename: str, data: bytes, mime: str | None, text: str):
         """Return (doc_types, extra_problems, fields, classified_by)."""
         if self.gemini is not None and data:
+            started = time.monotonic()
             try:
                 r = self.gemini.classify(product, filename, data, mime, text)
+                log.info("Gemini answered in %.1fs", time.monotonic() - started)
                 return r.doc_types, r.problems, r.fields, "gemini"
             except GeminiError as exc:
-                log.warning("Gemini failed for %s, using rules: %s", filename, exc)
+                log.warning("Gemini failed after %.1fs, using rules: %s", time.monotonic() - started, exc)
+            if not text.strip():
+                # OCR was skipped because Gemini was expected to read the file
+                text = extract(data, filename, mime).text
         return clf.classify(product, filename, text), [], {}, "rules"
+
+    def _gemini_reads(self, filename: str, mime: str | None) -> bool:
+        """True when Gemini will look at the file itself, so OCR can be skipped."""
+        return self.gemini is not None and kind_for(filename, mime) in ("image", "pdf")
 
     # ---- helpers ----------------------------------------------------------
     def product(self, claim: sqlite3.Row) -> Product | None:
@@ -74,7 +84,7 @@ class ClaimsService:
             problems.append("too_large")
             ex = None
         else:
-            ex = extract(data, filename, mime)
+            ex = extract(data, filename, mime, ocr=not self._gemini_reads(filename, mime))
             problems += ex.problems
         product = self.product(claim)
         auto, fields, by = [], {}, None
@@ -159,13 +169,13 @@ class ClaimsService:
             self.store.update_claim(claim_id, status="collecting")
         return result
 
-    def reply_for(self, claim_id: int, channel: str) -> str | None:
+    def reply_for(self, claim_id: int, channel: str, language: str | None = None) -> str | None:
         claim = self.store.claim(claim_id)
         product = self.product(claim)
         result = self.check(claim_id)
         if result is None or product is None:
             return None
-        return build_reply(claim["ref"], product, result, self.settings.reply_language, channel)
+        return build_reply(claim["ref"], product, result, language or self.settings.reply_language, channel)
 
     # ---- outgoing messages -------------------------------------------------
     def log_incoming(self, claim_id: int | None, channel: str, address: str, subject: str | None, body: str | None, external_id: str | None) -> None:

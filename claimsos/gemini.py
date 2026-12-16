@@ -76,11 +76,14 @@ def _schema(product: Product) -> dict:
 
 
 class GeminiClassifier:
-    def __init__(self, api_key: str, model: str = "gemini-flash-latest", timeout: int = 60, retries: int = 2):
+    def __init__(self, api_key: str, model: str = "gemini-flash-latest", timeout: int = 30, retries: int = 2):
         self.api_key = api_key
         self.model = model
         self.timeout = timeout
         self.retries = retries
+        # Sorting a document needs no long "thinking", which only adds seconds.
+        # Models that refuse this setting get it dropped once (see classify).
+        self.fast = True
 
     def _post(self, payload: dict) -> dict:  # pragma: no cover - network
         req = urllib.request.Request(
@@ -123,15 +126,23 @@ class GeminiClassifier:
             parts.append({"text": "File text:\n" + text[:30000]})
         else:
             raise GeminiError("file type cannot be sent to Gemini")
-        payload = {
-            "contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {
-                "temperature": 0,
-                "responseMimeType": "application/json",
-                "responseSchema": _schema(product),
-            },
+        config = {
+            "temperature": 0,
+            "responseMimeType": "application/json",
+            "responseSchema": _schema(product),
         }
-        resp = self._call(payload)
+        if self.fast:
+            config["thinkingConfig"] = {"thinkingBudget": 0}
+        payload = {"contents": [{"role": "user", "parts": parts}], "generationConfig": config}
+        try:
+            resp = self._call(payload)
+        except GeminiError as exc:
+            if not (self.fast and " 400 " in f" {exc} " and "thinking" in str(exc).lower()):
+                raise
+            log.info("Gemini model %s does not take thinkingBudget 0; sending without it", self.model)
+            self.fast = False
+            config.pop("thinkingConfig", None)
+            resp = self._call(payload)
         try:
             raw = resp["candidates"][0]["content"]["parts"][0]["text"]
             out = json.loads(raw)

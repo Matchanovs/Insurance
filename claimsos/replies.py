@@ -30,7 +30,7 @@ T = {
     "unrecognised": {"uz": "Bu fayllarni aniqlay olmadik, mutaxassisimiz ko'rib chiqadi:", "ru": "Эти файлы не удалось распознать, их проверит специалист:", "en": "We could not recognise these files; a specialist will review them:"},
     "complete": {"uz": "Barcha kerakli hujjatlar qabul qilindi. Murojaatingiz ko'rib chiqishga yuborildi.", "ru": "Все необходимые документы получены. Обращение передано на рассмотрение.", "en": "All required documents are received. Your claim has been passed for review."},
     "how_to_send_email": {"uz": "Hujjatlarni shu xatga javob qilib yuboring, mavzudagi {ref} raqamini o'chirmang.", "ru": "Пришлите документы ответом на это письмо, не удаляя номер {ref} из темы.", "en": "Reply to this email with the documents and keep {ref} in the subject."},
-    "how_to_send_tg": {"uz": "Hujjatlarni shu yerga yuboring, so'ng \"Tekshirish\" tugmasini bosing.", "ru": "Отправьте документы сюда, затем нажмите «Проверить».", "en": "Send the documents here, then press \"Check\"."},
+    "how_to_send_tg": {"uz": "Yetishmayotgan hujjatlarni shu yerga rasm yoki PDF qilib yuboring.", "ru": "Пришлите недостающие документы сюда, фото или PDF.", "en": "Send the missing documents here as photos or PDF files."},
     "which_product": {"uz": "Qaysi sug'urta turi bo'yicha murojaat qilyapsiz? Javobingizda yozing: {options}.", "ru": "По какому виду страхования обращение? Укажите в ответе: {options}.", "en": "Which insurance is this claim for? Please write in your reply: {options}."},
     "auto": {"uz": "Bu xabar avtomatik yuborildi.", "ru": "Это сообщение отправлено автоматически.", "en": "This message was sent automatically."},
 }
@@ -50,7 +50,8 @@ def problem_text(code: str, lang: str) -> str:
 
 
 def _one_language(lang: str, ref: str, product: Product, result: CheckResult, channel: str) -> str:
-    lines = [t("greeting", lang), t("ref", lang, ref=ref, product=product.name(lang)), ""]
+    lines = [] if channel == "telegram" else [t("greeting", lang)]
+    lines += [t("ref", lang, ref=ref, product=product.name(lang)), ""]
     if result.received:
         lines.append(t("received", lang))
         lines += [f"✓ {d.name(lang)}" for d in result.received]

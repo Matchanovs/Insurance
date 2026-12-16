@@ -130,7 +130,10 @@ def test_telegram_full_flow(service):
     flow = TelegramFlow(service)
     chat = "777"
     outs = flow.start(chat, "Ali")
+    assert [d for row in outs[0].buttons for _, d in row] == ["l:uz", "l:ru"]   # language first
+    outs = flow.callback(chat, "Ali", "l:uz")
     assert any(data == "p:international" for row in outs[0].buttons for _, data in row)
+    assert "Здравствуйте" not in outs[0].text                                  # one language only
     outs = flow.callback(chat, "Ali", "p:international")
     assert "Xorijga chiqish pasporti nusxasi" in outs[0].text
     claim = service.store.open_claim_for("telegram", chat)
@@ -138,9 +141,10 @@ def test_telegram_full_flow(service):
 
     out = flow.file(chat, "Ali", "polis.pdf", make_pdf("Travel insurance policy"), PDF)
     assert "Sug'urta polisi" in out[0].text
+    assert "ta hujjat kerak" in out[0].text                                    # progress count
 
     out = flow.file(chat, "Ali", "photo_1.jpg", make_image("hello world"), "image/jpeg")
-    assert "qanday hujjat" in out[0].text            # not recognised -> asks with buttons
+    assert "qaysi hujjat" in out[0].text             # not recognised -> asks with buttons
     tag = next(d for row in out[0].buttons for _, d in row if d.endswith(":passport"))
     flow.callback(chat, "Ali", tag)
 
@@ -226,3 +230,36 @@ def test_dashboard_outbox_send(service, monkeypatch):
     assert sent and sent[0].get_content().strip() == "Edited by staff"
     assert service.store.message(msg["id"])["status"] == "sent"
     assert c.get("/checklists", auth=auth).status_code == 200
+
+
+def test_telegram_russian_chat_gets_russian_only(service):
+    flow = TelegramFlow(service)
+    flow.callback("50", None, "l:ru")
+    outs = flow.callback("50", None, "p:vmi")
+    assert "Номер обращения" in outs[0].text and "Murojaat" not in outs[0].text
+    outs = flow.callback("50", None, "check")
+    text = "\n".join(o.text for o in outs)
+    assert "Assalomu" not in text and "— — —" not in text
+
+
+def test_telegram_language_guessed_from_app(service):
+    flow = TelegramFlow(service)
+    outs = flow.new("51", hint="ru-RU")
+    assert "Здравствуйте" in outs[0].text
+
+
+def test_telegram_album_gets_one_answer(service):
+    from claimsos.channels.telegram_flow import Incoming
+    flow = TelegramFlow(service)
+    flow.callback("52", None, "l:uz")
+    flow.callback("52", None, "p:vmi")
+    items = [
+        Incoming("pasport.pdf", make_pdf("Pasport"), PDF, 10),
+        Incoming("photo_AbC.jpg", make_image("hello world"), "image/jpeg", 11),
+    ]
+    outs = flow.files("52", None, items)
+    assert outs[0].reply_to == 10
+    assert "pasport.pdf: ✅" in outs[0].text and "1-rasm: ❓" in outs[0].text
+    assert len(outs) == 2 and outs[1].reply_to == 11      # question attached to the photo
+    claim = service.store.open_claim_for("telegram", "52")
+    assert len(service.store.files(claim["id"])) == 2

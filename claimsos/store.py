@@ -107,6 +107,9 @@ class Store:
             self._conn.execute("ALTER TABLE files ADD COLUMN classified_by TEXT")
         if "ai_fields" not in cols:
             self._conn.execute("ALTER TABLE files ADD COLUMN ai_fields TEXT NOT NULL DEFAULT '{}'")
+        tg_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(tg_state)")}
+        if "lang" not in tg_cols:
+            self._conn.execute("ALTER TABLE tg_state ADD COLUMN lang TEXT")
 
     @contextmanager
     def tx(self):
@@ -263,6 +266,18 @@ class Store:
                 "INSERT INTO tg_state(chat_id, claim_id, pending) VALUES (?,?,?) "
                 "ON CONFLICT(chat_id) DO UPDATE SET claim_id=excluded.claim_id, pending=excluded.pending",
                 (chat_id, claim_id, json.dumps(pending or {})),
+            )
+
+    def tg_lang(self, chat_id: str) -> str | None:
+        row = self.one("SELECT lang FROM tg_state WHERE chat_id=?", chat_id)
+        return row["lang"] if row else None
+
+    def tg_set_lang(self, chat_id: str, lang: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO tg_state(chat_id, lang) VALUES (?,?) "
+                "ON CONFLICT(chat_id) DO UPDATE SET lang=excluded.lang",
+                (chat_id, lang),
             )
 
     def kv_get(self, key: str, default: str | None = None) -> str | None:

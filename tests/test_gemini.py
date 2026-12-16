@@ -95,3 +95,31 @@ def test_empty_file_is_not_sent(ai_service, monkeypatch):
 
 def test_without_key_no_gemini(service):
     assert service.gemini is None
+
+
+def test_ocr_skipped_when_gemini_reads_the_photo(ai_service, monkeypatch):
+    import claimsos.extract as ex
+    calls = []
+    monkeypatch.setattr(ex, "_ocr_image", lambda img: calls.append(1) or "")
+    monkeypatch.setattr(ex, "ocr_available", lambda: True)
+    monkeypatch.setattr(gm.GeminiClassifier, "_post", lambda self, payload: answer(documents=["passport"], readable=True))
+    claim = ai_service.store.create_claim("telegram", "7", None, "vmi")
+    res = ai_service.ingest_file(claim, "photo_1.jpg", make_image("x"), "image/jpeg")
+    assert res.doc_types == ["passport"] and calls == []
+
+
+def test_thinking_setting_dropped_when_model_refuses(ai_service, monkeypatch):
+    import io
+    sent = []
+
+    def post(self, payload):
+        sent.append(payload["generationConfig"].get("thinkingConfig"))
+        if payload["generationConfig"].get("thinkingConfig"):
+            raise urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(b"Thinking budget is not supported"))
+        return answer(documents=["passport"], readable=True)
+    monkeypatch.setattr(gm.GeminiClassifier, "_post", post)
+    claim = ai_service.store.create_claim("telegram", "8", None, "vmi")
+    res = ai_service.ingest_file(claim, "p.pdf", make_pdf("Pasport"), "application/pdf")
+    assert res.doc_types == ["passport"]
+    assert sent == [{"thinkingBudget": 0}, None]
+    assert ai_service.gemini.fast is False

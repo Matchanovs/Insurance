@@ -76,7 +76,7 @@ def _ocr_image(img) -> str:
     return pytesseract.image_to_string(img, lang=_available_langs())
 
 
-def _from_image(data: bytes, out: Extracted) -> None:
+def _from_image(data: bytes, out: Extracted, ocr: bool = True) -> None:
     try:
         from PIL import Image, ImageOps
         img = Image.open(io.BytesIO(data))
@@ -88,7 +88,7 @@ def _from_image(data: bytes, out: Extracted) -> None:
     out.pages = 1
     if min(img.size) < MIN_IMAGE_SIDE:
         out.problems.append("low_resolution")
-    if ocr_available():
+    if ocr and ocr_available():
         try:
             out.text = _ocr_image(img)
         except Exception as exc:  # pragma: no cover
@@ -114,7 +114,7 @@ def _ocr_pdf(data: bytes, pages: int) -> str:
     return "\n".join(texts)
 
 
-def _from_pdf(data: bytes, out: Extracted) -> None:
+def _from_pdf(data: bytes, out: Extracted, ocr: bool = True) -> None:
     try:
         from pypdf import PdfReader
         reader = PdfReader(io.BytesIO(data))
@@ -137,7 +137,7 @@ def _from_pdf(data: bytes, out: Extracted) -> None:
     except Exception:
         out.problems.append("unreadable")
         return
-    if len(out.text.strip()) < 20:
+    if ocr and len(out.text.strip()) < 20:
         # scanned PDF without a text layer
         try:
             out.text = _ocr_pdf(data, out.pages)
@@ -158,15 +158,16 @@ def _from_docx(data: bytes, out: Extracted) -> None:
     out.pages = 1
 
 
-def extract(data: bytes, filename: str, mime: str | None = None) -> Extracted:
+def extract(data: bytes, filename: str, mime: str | None = None, ocr: bool = True) -> Extracted:
+    """``ocr=False`` skips Tesseract (slow); used when Gemini reads the file itself."""
     out = Extracted(kind=kind_for(filename, mime))
     if not data:
         out.problems.append("empty")
         return out
     if out.kind == "image":
-        _from_image(data, out)
+        _from_image(data, out, ocr)
     elif out.kind == "pdf":
-        _from_pdf(data, out)
+        _from_pdf(data, out, ocr)
     elif out.kind == "docx":
         _from_docx(data, out)
     elif out.kind == "text":
