@@ -14,6 +14,8 @@ PROBLEMS = {
     "password_protected": {"uz": "fayl parol bilan himoyalangan", "ru": "файл защищён паролем", "en": "the file is password protected"},
     "unsupported_type": {"uz": "bu fayl turi qabul qilinmaydi (PDF, JPG yoki PNG yuboring)", "ru": "этот тип файла не принимается (пришлите PDF, JPG или PNG)", "en": "this file type is not accepted (send PDF, JPG or PNG)"},
     "low_resolution": {"uz": "rasm juda kichik yoki xira, aniqroq suratga oling", "ru": "изображение слишком маленькое или нечёткое, сфотографируйте чётче", "en": "the image is too small or blurry, please take a clearer photo"},
+    "cut_off": {"uz": "sahifaning bir qismi kesilgan, butun sahifani suratga oling", "ru": "часть страницы обрезана, сфотографируйте страницу целиком", "en": "part of the page is cut off, please photograph the whole page"},
+    "not_a_document": {"uz": "bu hujjatga o'xshamaydi", "ru": "это не похоже на документ", "en": "this does not look like a document"},
     "too_large": {"uz": "fayl juda katta", "ru": "файл слишком большой", "en": "the file is too large"},
 }
 

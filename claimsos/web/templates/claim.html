@@ -39,7 +39,8 @@
 {% for x in files %}<tr>
 <td><a href="/files/{{ x.f.id }}/download" target="_blank">{{ x.f.filename }}</a><br><span class="muted">{{ (x.f.size/1024)|round(1) }} KB{% if x.f.duplicate_of %} · duplicate{% endif %}</span></td>
 <td>{% for t in x.types %}<span class="pill">{{ product.document(t).name("uz") if product and product.document(t) else t }}</span> {% else %}<span class="warn">not recognised</span>{% endfor %}
-{% if x.f.set_by_staff %}<br><span class="muted">set by staff</span>{% endif %}</td>
+{% if x.f.set_by_staff %}<br><span class="muted">set by staff</span>{% elif x.f.classified_by == "gemini" %}<br><span class="muted">by AI (Gemini)</span>{% elif x.f.classified_by == "rules" %}<br><span class="muted">by keyword rules</span>{% endif %}
+{% if x.fields %}<br><span class="muted">{% for k, v in x.fields.items() %}{{ {"patient_name": "Patient", "document_date": "Date", "total_amount": "Amount", "currency": "Currency"}.get(k, k) }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</span>{% endif %}</td>
 <td class="bad">{{ x.problems|join(", ") }}</td>
 <td>{% if product %}<form method="post" action="/files/{{ x.f.id }}/types">
 <select name="types" multiple size="3">{% for d in product.documents %}<option value="{{ d.id }}" {{ "selected" if d.id in x.types }}>{{ d.name("uz") }}</option>{% endfor %}</select>

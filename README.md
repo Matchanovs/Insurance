@@ -27,7 +27,19 @@ First products: **ixtiyoriy tibbiy sug'urta** (voluntary medical, `vmi`) and
    (collecting, complete, in review, closed). A Telegram group can be told when a claim
    has every document.
 
-### How files are recognised (no AI)
+### How files are recognised
+
+**With Gemini (optional).** If `GEMINI_API_KEY` is set, each file (PDF or photo) is sent
+to Google's Gemini model, which says which checklist document it is, whether it is
+readable (not blurry, not cut off) and reads the patient name, date and amount. The
+dashboard shows "by AI (Gemini)" next to the result. If Gemini fails or is not set,
+the keyword rules below are used instead, so the platform keeps working without it.
+
+> Privacy: with Gemini on, claim documents (passports, medical reports) are sent to
+> Google. Use a paid Gemini API plan (Google does not use paid API data to train its
+> models) and check this with your company's data-protection rules first.
+
+**Keyword rules (always available, no AI):**
 
 * Text inside PDFs and Word files is read directly.
 * Photos and scanned PDFs are read with **Tesseract OCR** (Uzbek Latin and Cyrillic,
@@ -74,7 +86,9 @@ health check. In Railway:
 2. Add a **Volume** mounted at `/data` (database and claim files live there).
 3. In **Variables**, add the values from `.env.example`. At minimum `ADMIN_PASSWORD`.
    Add the email values to switch email on, and `TELEGRAM_BOT_TOKEN` (from @BotFather,
-   for a new bot) to switch Telegram on.
+   for a new bot) to switch Telegram on. Add `GEMINI_API_KEY` (from Google AI Studio)
+   to switch on AI recognition. Type keys only into Railway Variables, never into
+   chat, email or this repository.
 4. **Settings → Networking → Generate Domain** to get the dashboard address.
 
 Keep `EMAIL_AUTO_REPLY=false` until you've tried it with a test mailbox.

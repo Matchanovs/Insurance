@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS files (
     problems TEXT NOT NULL DEFAULT '[]',
     duplicate_of INTEGER,
     text_excerpt TEXT,
+    classified_by TEXT,
+    ai_fields TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_files_claim ON files(claim_id);
@@ -96,7 +98,15 @@ class Store:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
+        self._migrate()
         self._conn.commit()
+
+    def _migrate(self) -> None:
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(files)")}
+        if "classified_by" not in cols:
+            self._conn.execute("ALTER TABLE files ADD COLUMN classified_by TEXT")
+        if "ai_fields" not in cols:
+            self._conn.execute("ALTER TABLE files ADD COLUMN ai_fields TEXT NOT NULL DEFAULT '{}'")
 
     @contextmanager
     def tx(self):
@@ -174,7 +184,7 @@ class Store:
         return path
 
     def add_file(self, claim_id: int, **f) -> int:
-        for key in ("doc_types", "auto_doc_types", "problems"):
+        for key in ("doc_types", "auto_doc_types", "problems", "ai_fields"):
             if key in f and not isinstance(f[key], str):
                 f[key] = json.dumps(f[key])
         f.setdefault("created_at", now())

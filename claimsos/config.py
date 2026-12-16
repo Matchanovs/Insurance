@@ -55,6 +55,10 @@ class Settings:
     # Only emails that arrived after this date are processed (DD-Mon-YYYY, IMAP format)
     email_since: str = ""
 
+    # Gemini document recognition (off when the key is empty)
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-flash-latest"
+
     # Telegram
     telegram_token: str = ""
     telegram_staff_chat_id: str = ""
@@ -64,6 +68,10 @@ class Settings:
     @property
     def email_enabled(self) -> bool:
         return bool(self.imap_host and self.imap_user and self.imap_password)
+
+    @property
+    def gemini_enabled(self) -> bool:
+        return bool(self.gemini_api_key)
 
     @property
     def telegram_enabled(self) -> bool:
@@ -102,6 +110,8 @@ def load_settings() -> Settings:
         email_from=e("EMAIL_FROM", "") or e("IMAP_USER", ""),
         email_poll_seconds=_int("EMAIL_POLL_SECONDS", 60),
         email_since=e("EMAIL_SINCE", ""),
+        gemini_api_key=e("GEMINI_API_KEY", ""),
+        gemini_model=e("GEMINI_MODEL", "") or "gemini-flash-latest",
         telegram_token=e("TELEGRAM_BOT_TOKEN", ""),
         telegram_staff_chat_id=e("TELEGRAM_STAFF_CHAT_ID", ""),
     )

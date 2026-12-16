@@ -71,7 +71,8 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
         files = []
         for f in store.files(claim_id):
             files.append({"f": f, "types": json.loads(f["doc_types"]), "auto": json.loads(f["auto_doc_types"]),
-                          "problems": json.loads(f["problems"])})
+                          "problems": json.loads(f["problems"]),
+                          "fields": {k: v for k, v in json.loads(f["ai_fields"] or "{}").items() if v}})
         reply_preview = service.reply_for(claim_id, c["channel"]) if p else None
         return render(request, "claim.html", c=store.claim(claim_id), product=p, products=service.products,
                       result=result, files=files, messages=store.messages(claim_id),

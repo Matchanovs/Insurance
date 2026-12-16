@@ -11,6 +11,7 @@ from . import classify as clf
 from .checker import CheckResult, FileInfo, check_claim
 from .config import Settings
 from .extract import extract
+from .gemini import GeminiClassifier, GeminiError
 from .products import Product, load_products
 from .replies import build_reply
 from .store import Store, now
@@ -33,6 +34,19 @@ class ClaimsService:
         self.store = store or Store(settings.db_path, settings.files_dir)
         self.products = products or load_products(settings.products_dir)
         self.on_complete = []   # callbacks(claim_row) e.g. notify staff
+        self.gemini = (
+            GeminiClassifier(settings.gemini_api_key, settings.gemini_model) if settings.gemini_enabled else None
+        )
+
+    def _classify(self, product: Product, filename: str, data: bytes, mime: str | None, text: str):
+        """Return (doc_types, extra_problems, fields, classified_by)."""
+        if self.gemini is not None and data:
+            try:
+                r = self.gemini.classify(product, filename, data, mime, text)
+                return r.doc_types, r.problems, r.fields, "gemini"
+            except GeminiError as exc:
+                log.warning("Gemini failed for %s, using rules: %s", filename, exc)
+        return clf.classify(product, filename, text), [], {}, "rules"
 
     # ---- helpers ----------------------------------------------------------
     def product(self, claim: sqlite3.Row) -> Product | None:
@@ -63,7 +77,13 @@ class ClaimsService:
             ex = extract(data, filename, mime)
             problems += ex.problems
         product = self.product(claim)
-        auto = clf.classify(product, filename, ex.text) if (product and ex) else []
+        auto, fields, by = [], {}, None
+        blocking = {"empty", "unreadable", "password_protected", "unsupported_type", "too_large"}
+        if product and ex and dup is None and not (set(problems) & blocking):
+            auto, extra, fields, by = self._classify(product, filename, data, mime, ex.text)
+            problems += [p for p in extra if p not in problems]
+        elif product and ex and dup is not None:
+            auto = json.loads(dup["doc_types"])
         path = self.store.save_file_bytes(claim["ref"], sha, filename, data) if "too_large" not in problems else None
         fid = self.store.add_file(
             claim["id"],
@@ -78,6 +98,8 @@ class ClaimsService:
             problems=problems,
             duplicate_of=dup["id"] if dup else None,
             text_excerpt=(ex.text[:4000] if ex else ""),
+            classified_by=by,
+            ai_fields=fields,
         )
         return IngestResult(fid, filename, auto, problems, dup is not None)
 
@@ -88,12 +110,24 @@ class ClaimsService:
             raise ValueError(f"unknown product {product_id}")
         self.store.update_claim(claim_id, product_id=product_id)
         product = self.products[product_id]
+        blocking = {"empty", "unreadable", "password_protected", "unsupported_type", "too_large"}
         for f in self.store.files(claim_id):
-            if f["set_by_staff"]:
+            problems = json.loads(f["problems"])
+            if f["set_by_staff"] or f["duplicate_of"] or (set(problems) & blocking):
                 continue
-            auto = clf.classify(product, f["filename"], f["text_excerpt"] or "")
+            data = b""
+            if f["path"]:
+                try:
+                    data = open(f["path"], "rb").read()
+                except OSError:
+                    data = b""
+            auto, extra, fields, by = self._classify(product, f["filename"], data, f["mime"], f["text_excerpt"] or "")
+            problems += [p for p in extra if p not in problems]
             with self.store.tx() as c:
-                c.execute("UPDATE files SET doc_types=?, auto_doc_types=? WHERE id=?", (json.dumps(auto), json.dumps(auto), f["id"]))
+                c.execute(
+                    "UPDATE files SET doc_types=?, auto_doc_types=?, problems=?, classified_by=?, ai_fields=? WHERE id=?",
+                    (json.dumps(auto), json.dumps(auto), json.dumps(problems), by, json.dumps(fields), f["id"]),
+                )
 
     def set_answer(self, claim_id: int, question: str, value: bool | None) -> None:
         claim = self.store.claim(claim_id)
