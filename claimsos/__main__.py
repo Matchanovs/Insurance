@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import logging
 import mimetypes
 import sys
@@ -60,7 +61,15 @@ async def _run() -> None:
         if tg_app.post_init:
             await tg_app.post_init(tg_app)
         await tg_app.start()
-        await tg_app.updater.start_polling(drop_pending_updates=False)
+        from telegram import Update
+        with contextlib.suppress(Exception):
+            info = await tg_app.bot.get_webhook_info()
+            log.info("telegram: webhook %s, pending updates %d, allowed before start: %s",
+                     "set" if info.url else "none", info.pending_update_count,
+                     ",".join(info.allowed_updates or []) or "all")
+        # Ask for every update type. Without this Telegram keeps whatever list the
+        # token was last given, which can leave out button presses (callback_query).
+        await tg_app.updater.start_polling(drop_pending_updates=False, allowed_updates=Update.ALL_TYPES)
     try:
         await tasks[0]
     finally:
