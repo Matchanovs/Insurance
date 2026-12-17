@@ -1,0 +1,127 @@
+{% extends "base.html" %}{% from "ui.html" import icon, pill %}
+{% block title %}Sozlamalar{% endblock %}
+{% block crumb %}<span class="crumb">Faqat administrator</span>{% endblock %}
+{% block heading %}Sozlamalar{% endblock %}
+{% block style %}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:16px;border-bottom:1px solid var(--line)}
+.tabs a{padding:9px 14px;text-decoration:none;color:var(--ink-2);font-weight:550;border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;gap:8px;align-items:center}
+.tabs a:hover{color:var(--ink)}.tabs a.on{color:var(--ink);border-bottom-color:var(--gold)}
+.frm{display:grid;gap:18px}
+.fld{display:grid;grid-template-columns:minmax(180px,280px) 1fr;gap:6px 22px;align-items:start;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.fld:last-child{border-bottom:0;padding-bottom:0}
+.fld>label{font-weight:600;padding-top:7px}.fld .hint{font-size:12.5px;color:var(--muted);margin-top:5px}
+.fld input[type=text],.fld input[type=password],.fld input:not([type]),.fld select{width:100%;max-width:440px}
+.src{font-size:11.5px;font-weight:600;padding:2px 7px;border-radius:6px;margin-left:6px;vertical-align:1px}
+.src.panel{background:var(--gold-bg);color:var(--gold-2)}.src.railway{background:var(--mute-bg);color:var(--ink-2)}
+.inline{display:inline}.linkbtn{background:none;border:0;padding:0;color:var(--muted);text-decoration:underline;cursor:pointer;font-size:12.5px}
+.linkbtn:hover{color:var(--ink)}
+.secret{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.secret code{background:var(--surface-3);padding:5px 9px;border-radius:7px}
+.switch{display:inline-flex;gap:9px;align-items:center;cursor:pointer;padding-top:7px}.switch input{accent-color:var(--gold);width:17px;height:17px}
+.boxes{display:grid;gap:12px}.box{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+.box .who{flex:1;min-width:220px}.box .who b{font-size:14.5px}.box .acts{display:flex;gap:6px;flex-wrap:wrap}
+.kind{display:flex;gap:8px;flex-wrap:wrap}.kind label{display:flex;gap:8px;align-items:center;padding:9px 13px;border:1px solid var(--line-2);border-radius:10px;cursor:pointer}
+.kind input{accent-color:var(--gold)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid2 label{display:grid;gap:5px;font-size:13px;font-weight:550}
+.grid2 input,.grid2 select{width:100%}
+.tlist a{display:flex;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);text-decoration:none;align-items:baseline}
+.tlist a:hover{background:var(--surface-2)}.tlist code{font-size:12px;color:var(--muted);min-width:150px}
+.tlist span.t{flex:1;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tedit textarea{width:100%;min-height:120px;font:13.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.def{white-space:pre-wrap;font-size:12.5px;color:var(--muted);background:var(--surface-2);border-radius:8px;padding:8px 10px;margin:6px 0 10px}
+@media (max-width:760px){.fld{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}.fld>label{padding-top:0}}
+{% endblock %}
+{% block body %}
+<nav class="tabs">
+{% for k, v in sections.items() %}<a href="/settings?tab={{ k }}" class="{{ 'on' if tab == k }}">{{ icon({'general':'gear','telegram':'telegram','ai':'bot','email':'mail','texts':'chat'}[k], 16) }}{{ v }}</a>{% endfor %}
+</nav>
+{% if not key_ready %}<div class="notice">{{ icon("key") }}<span>Railway'da <b>SETTINGS_KEY</b> o'rnatilmagan, shuning uchun token, API kalit va parollarni bu yerda saqlab bo'lmaydi.</span></div>{% endif %}
+{% for p in problems %}<div class="notice">{{ icon("alert") }}<span>{{ p }}</span></div>{% endfor %}
+
+{% if tab in ("general", "telegram", "ai") %}
+{% if tab == "telegram" and bot.managed %}<div class="card" style="margin-bottom:14px"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+<span><span class="dot {{ 'on' if bot.running }}"></span>Bot {{ "ishlayapti" if bot.running else "ishlamayapti" }}{% if bot.error %}: <span class="bad">{{ bot.error }}</span>{% endif %}</span>
+<form method="post" action="/settings/test/telegram" style="margin-left:auto"><button class="btn ghost sm">{{ icon("refresh", 14) }} Tokenni tekshirish</button></form></div></div>{% endif %}
+{% if tab == "ai" %}<div class="card" style="margin-bottom:14px"><div class="card-b" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+<span><span class="dot {{ 'on' if ai_on }}"></span>{% if ai_on %}AI yoniq: {{ providers[ai_provider_now].label if ai_provider_now in providers else "" }} · <code>{{ ai_model }}</code>{% else %}AI o'chiq{% if ai_error %}: <span class="bad">{{ ai_error }}</span>{% endif %}{% endif %}</span>
+<form method="post" action="/settings/test/ai" style="margin-left:auto"><button class="btn ghost sm" {{ "disabled" if not ai_on }}>{{ icon("refresh", 14) }} Ulanishni tekshirish</button></form></div>
+<div class="card-b muted" style="font-size:12.5px;border-top:1px solid var(--line)">AI yoqilganda mijoz hujjatlari (shaxsiy va tibbiy ma'lumotlar) tanlangan xizmatga o'qish uchun yuboriladi. AI ishlamasa, hujjatlar kalit so'zlar bo'yicha aniqlanadi.</div></div>{% endif %}
+<form class="card" method="post" action="/settings/save/{{ tab }}" autocomplete="off"><div class="card-b frm">
+{% for x in fields %}{% set f = x.f %}<div class="fld">
+<label for="f_{{ f.key }}">{{ f.label }}{% if x.source == "panel" %}<span class="src panel" title="Shu sahifada saqlangan">panel</span>{% elif x.source == "railway" %}<span class="src railway" title="Railway o'zgaruvchisidan">Railway</span>{% endif %}</label>
+<div>
+{% if f.kind == "secret" %}<div class="secret">{% if x.is_set %}<code>{{ x.value }}</code>{% else %}<span class="muted">kiritilmagan</span>{% endif %}
+<input type="password" id="f_{{ f.key }}" name="{{ f.key }}" placeholder="{{ 'Yangisini kiriting yoki bo‘sh qoldiring' if x.is_set else 'Kiriting' }}" autocomplete="new-password" spellcheck="false" style="flex:1;min-width:220px;max-width:440px"></div>
+{% if x.is_set %}<label class="switch" style="font-weight:400;font-size:13px"><input type="checkbox" name="{{ f.key }}__clear" value="1"> O'chirish (bo'sh qilish)</label>{% endif %}
+{% elif f.kind == "bool" %}<label class="switch"><input type="checkbox" id="f_{{ f.key }}" name="{{ f.key }}" value="1" {{ "checked" if x.value }}> Yoqilgan</label>
+{% elif f.kind == "choice" %}<select id="f_{{ f.key }}" name="{{ f.key }}">{% for v, l in x.choices %}<option value="{{ v }}" {{ "selected" if v == x.value }}>{{ l }}</option>{% endfor %}</select>
+{% elif f.kind == "int" %}<input type="number" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ x.value }}" min="{{ f.lo }}" max="{{ f.hi }}" style="width:140px">
+{% else %}<input type="text" id="f_{{ f.key }}" name="{{ f.key }}" value="{{ x.value or '' }}" spellcheck="false">{% endif %}
+{% if f.key == "ai_provider" %}<div class="hint" id="aiHint"></div>{% endif %}
+{% if f.help %}<div class="hint">{{ f.help }}</div>{% endif %}
+{% if x.source == "panel" %}<button class="linkbtn" type="submit" form="reset_{{ f.key }}">Railway qiymatiga qaytarish</button>{% endif %}
+</div></div>{% endfor %}
+<div><button class="btn" type="submit">Saqlash</button></div>
+</div></form>
+{% for x in fields if x.source == "panel" %}<form id="reset_{{ x.f.key }}" method="post" action="/settings/reset/{{ x.f.key }}"></form>{% endfor %}
+{% endif %}
+
+{% if tab == "email" %}
+<div class="card" style="margin-bottom:14px"><div class="card-h"><h3>Pochta qutilari</h3><span class="muted" style="font-size:12.5px">Arizalar shu manzillarga kelgan xatlardan olinadi, javob ariza kelgan manzildan yuboriladi.</span></div>
+<div class="card-b boxes">
+{% for b in boxes %}{% set stt = status.get(b.id) %}<div class="box">
+<div class="who"><b>{{ b.address }}</b>{% if b.label %} <span class="muted">· {{ b.label }}</span>{% endif %}
+<span class="sub">{{ "Gmail" if b.kind == "gmail" else "Kompaniya domeni" }} · IMAP {{ b.imap_host or "—" }} · SMTP {{ b.smtp_host or "—" }}{% if b.from_env %} · Railway o'zgaruvchilaridan{% endif %}</span>
+<span class="sub">{% if not b.enabled %}<span class="muted">o'chirilgan</span>{% elif stt and stt.ok %}<span class="ok">oxirgi tekshiruv {{ stt.at|ago }}, yangi xat: {{ stt.new }}</span>{% elif stt %}<span class="bad">xato: {{ stt.error }}</span> ({{ stt.at|ago }}){% elif b.can_receive %}<span class="muted">hali tekshirilmagan</span>{% else %}<span class="warn">qabul qilish sozlanmagan</span>{% endif %}</span></div>
+<div class="acts">
+<form method="post" action="/settings/email/{{ b.id }}/test"><button class="btn ghost sm">Tekshirish</button></form>
+{% if not b.from_env %}<form method="post" action="/settings/email/{{ b.id }}/toggle"><button class="btn ghost sm">{{ "O'chirish" if b.enabled else "Yoqish" }}</button></form>
+<form method="post" action="/settings/email/{{ b.id }}/delete" onsubmit="return confirm('{{ b.address }} ro\'yxatdan olib tashlansinmi?')"><button class="btn danger sm">{{ icon("trash", 14) }}</button></form>{% endif %}
+</div>
+{% if not b.from_env %}<details style="flex-basis:100%"><summary class="muted" style="cursor:pointer;font-size:13px">Tahrirlash</summary>
+<form method="post" action="/settings/email/{{ b.id }}/save" autocomplete="off" style="margin-top:12px;display:grid;gap:12px" data-mbox>
+{% set prefix = b.id %}{% include "_mailbox_fields.html" %}
+<div><button class="btn sm">Saqlash</button></div></form></details>{% endif %}
+</div>{% else %}<div class="empty">{{ icon("mail", 28) }}<br>Hali pochta qutisi qo'shilmagan.</div>{% endfor %}
+</div></div>
+<form class="card" method="post" action="/settings/email/add" autocomplete="off" data-mbox><div class="card-h"><h3>{{ icon("plus", 16) }} Pochta qutisini qo'shish</h3></div>
+<div class="card-b" style="display:grid;gap:14px">
+{% set b = None %}{% set prefix = "new" %}{% include "_mailbox_fields.html" %}
+<div class="muted" style="font-size:12.5px">Qo'shilgan kundan boshlab kelgan xatlar o'qiladi, eski xatlarga tegilmaydi va ular «o'qilgan» deb belgilanmaydi. Javoblar avtomatik yuborilishi «Umumiy» bo'limidagi sozlamaga bog'liq{{ " (hozir o'chiq: javoblar Outbox'da kutadi)" if not auto_reply }}.</div>
+<div><button class="btn">Qo'shish va tekshirish</button></div></div></form>
+{% endif %}
+
+{% if tab == "texts" %}
+{% if key %}<div class="card tedit"><div class="card-h"><a class="btn ghost sm" href="/settings?tab=texts">{{ icon("back", 14) }}</a><h3><code>{{ key }}</code></h3>{% if key in changed %}<span class="src panel">o'zgartirilgan</span>{% endif %}</div>
+<div class="card-b" style="display:grid;gap:18px">
+{% set ph = texts[key]["uz"] | regex_placeholders %}
+<div class="muted" style="font-size:12.5px">Qavs ichidagi qiymatlarni o'zgartirmang, ular o'rniga bot haqiqiy ma'lumotni qo'yadi{% if ph %}: {% for p in ph %}<code>{{ "{" ~ p ~ "}" }}</code> {% endfor %}{% endif %}. Qalin yozuv uchun &lt;b&gt;...&lt;/b&gt;, qiya uchun &lt;i&gt;...&lt;/i&gt;.</div>
+{% for lang in langs %}<form method="post" action="/settings/texts/{{ key }}/{{ lang }}">
+<label style="font-weight:600">{{ {"uz":"O'zbekcha","ru":"Ruscha","en":"Inglizcha"}[lang] }}{% if (key, lang) in custom %}<span class="src panel">o'zgartirilgan</span>{% endif %}</label>
+<textarea name="text" spellcheck="false">{{ custom.get((key, lang)) or texts[key][lang] }}</textarea>
+{% if (key, lang) in custom %}<div class="def"><b>Asl matn:</b> {{ texts[key][lang] }}</div>{% endif %}
+<div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm">Saqlash</button>{% if (key, lang) in custom %}<button class="btn ghost sm" name="reset" value="1">Asl matnga qaytarish</button>{% endif %}</div>
+</form>{% endfor %}</div></div>
+{% else %}<div class="card"><div class="toolbar"><span class="rcount">Bot yuboradigan matnlar: {{ texts|length }} ta{% if changed %}, o'zgartirilgan: {{ changed|length }}{% endif %}</span>
+<div class="tsearch"><input type="search" id="tfind" placeholder="Matn yoki kalit bo'yicha qidirish"></div></div>
+<div class="tlist">{% for k, v in texts.items() %}<a href="/settings?tab=texts&key={{ k }}" data-t="{{ (k ~ ' ' ~ v.uz ~ ' ' ~ v.ru)|lower }}"><code>{{ k }}</code><span class="t">{{ (custom.get((k, 'uz')) or v.uz)|striptags }}</span>{% if k in changed %}<span class="src panel">o'zgartirilgan</span>{% endif %}</a>{% endfor %}</div></div>
+{% endif %}
+{% endif %}
+{% endblock %}
+{% block script %}<script>
+(function(){
+  var f=document.getElementById("tfind");if(f)f.addEventListener("input",function(){var v=f.value.toLowerCase();
+    document.querySelectorAll(".tlist a").forEach(function(a){a.style.display=a.dataset.t.indexOf(v)>=0?"":"none"})});
+  document.querySelectorAll("form[data-mbox]").forEach(function(fm){
+    function sync(){var g=fm.querySelector("input[name=kind]:checked");var gm=g&&g.value==="gmail";
+      fm.querySelectorAll(".dom-only").forEach(function(e){e.style.display=gm?"none":""});
+      fm.querySelectorAll(".gm-only").forEach(function(e){e.style.display=gm?"":"none"});}
+    fm.querySelectorAll("input[name=kind]").forEach(function(r){r.addEventListener("change",sync)});sync();});
+  var prov=document.getElementById("f_ai_provider"),hint=document.getElementById("aiHint");
+  var P={{ providers_json|safe if providers_json else "{}" }};
+  function ph(){if(!prov)return;var p=P[prov.value]||{};var m=document.getElementById("f_ai_model"),u=document.getElementById("f_ai_base_url");
+    if(u)u.closest(".fld").style.display=prov.value==="custom"?"":"none";
+    if(m)m.placeholder=p.model?("standart: "+p.model):"model nomini kiriting";if(u)u.placeholder=p.base_url||"https://...";
+    if(hint)hint.innerHTML=p.keys?('Kalitni bu yerdan olasiz: <a href="'+p.keys+'" target="_blank" rel="noopener">'+p.keys.replace("https://","")+'</a>'):"OpenAI API formatini qo'llaydigan istalgan xizmat.";}
+  if(prov){prov.addEventListener("change",ph);ph();}
+})();
+</script>{% endblock %}

@@ -55,7 +55,12 @@ class Settings:
     # Only emails that arrived after this date are processed (DD-Mon-YYYY, IMAP format)
     email_since: str = ""
 
-    # Gemini document recognition (off when the key is empty)
+    # AI document recognition (off when there is no key). Any provider in ai.PROVIDERS;
+    # GEMINI_API_KEY alone still works and means provider "gemini".
+    ai_provider: str = "gemini"
+    ai_api_key: str = ""
+    ai_model: str = ""
+    ai_base_url: str = ""
     gemini_api_key: str = ""
     gemini_model: str = "gemini-flash-latest"
 
@@ -75,9 +80,21 @@ class Settings:
     def email_enabled(self) -> bool:
         return bool(self.imap_host and self.imap_user and self.imap_password)
 
+    def ai_config(self) -> tuple[str, str, str, str]:
+        """(provider, api key, model, base url) for document recognition."""
+        if self.ai_api_key:
+            return self.ai_provider or "gemini", self.ai_api_key, self.ai_model, self.ai_base_url
+        if self.gemini_api_key and (self.ai_provider or "gemini") == "gemini":
+            return "gemini", self.gemini_api_key, self.ai_model or self.gemini_model, ""
+        return self.ai_provider or "gemini", "", self.ai_model, self.ai_base_url
+
+    @property
+    def ai_enabled(self) -> bool:
+        return bool(self.ai_config()[1])
+
     @property
     def gemini_enabled(self) -> bool:
-        return bool(self.gemini_api_key)
+        return self.ai_enabled
 
     @property
     def telegram_enabled(self) -> bool:
@@ -121,6 +138,10 @@ def load_settings() -> Settings:
         email_from=e("EMAIL_FROM", "") or e("IMAP_USER", ""),
         email_poll_seconds=_int("EMAIL_POLL_SECONDS", 60),
         email_since=e("EMAIL_SINCE", ""),
+        ai_provider=(e("AI_PROVIDER", "") or "gemini").strip().lower(),
+        ai_api_key=e("AI_API_KEY", ""),
+        ai_model=e("AI_MODEL", ""),
+        ai_base_url=e("AI_BASE_URL", ""),
         gemini_api_key=e("GEMINI_API_KEY", ""),
         gemini_model=e("GEMINI_MODEL", "") or "gemini-flash-latest",
         telegram_token=e("TELEGRAM_BOT_TOKEN", ""),

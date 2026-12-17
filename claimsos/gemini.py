@@ -75,7 +75,86 @@ def _schema(product: Product) -> dict:
     }
 
 
-class GeminiClassifier:
+class DocumentAI:
+    """What every AI provider offers: sort a claim file and read its data.
+
+    A provider implements ``_ask_doc`` (one prompt + one file -> a JSON object
+    following the schema) and ``ping`` (a tiny request to test the key).
+    """
+    provider = "ai"
+    reads = ("image", "pdf")     # file kinds the AI looks at itself (no OCR needed)
+    model = ""
+
+    def _ask_doc(self, prompt: str, filename: str, data: bytes, mime: str | None, text: str, schema: dict) -> dict:
+        raise NotImplementedError
+
+    def ping(self) -> str:
+        raise NotImplementedError
+
+    def extract_data(self, filename: str, data: bytes, mime: str | None, text: str = "") -> dict:
+        """Read the claim details and paid items from one document."""
+        out = self._ask_doc(_DATA_PROMPT.format(filename=filename), filename, data, mime, text, DATA_SCHEMA)
+        fields = {k: out.get(k) for k in DATA_FIELDS if out.get(k) not in (None, "")}
+        items = []
+        for it in out.get("items") or []:
+            if not isinstance(it, dict) or not str(it.get("name") or "").strip():
+                continue
+            items.append({"name": str(it["name"]).strip()[:300], "quantity": _num(it.get("quantity")),
+                          "unit_price": _num(it.get("unit_price")), "amount": _num(it.get("amount"))})
+        return {"fields": fields, "items": items}
+
+    def classify(self, product: Product, filename: str, data: bytes, mime: str | None, text: str = "") -> GeminiResult:
+        out = self._ask_doc(_prompt(product, filename), filename, data, mime, text, _schema(product))
+        valid = {d.id for d in product.documents}
+        doc_types = list(dict.fromkeys(d for d in out.get("documents") or [] if d in valid))
+        problems = []
+        prob = PROBLEM_MAP.get(out.get("problem") or "")
+        if prob:
+            problems.append(prob)
+        if out.get("readable") is False and "low_resolution" not in problems:
+            problems.append("low_resolution")
+        fields = {k: out.get(k) for k in ("patient_name", "document_date", "total_amount", "currency") if out.get(k) not in (None, "")}
+        return GeminiResult(doc_types, problems, fields)
+
+
+def normal_mime(filename: str, mime: str | None) -> str:
+    mime = (mime or "").lower()
+    if mime == "image/jpg":
+        mime = "image/jpeg"
+    if mime not in INLINE_MIME:  # e-mail often says application/octet-stream
+        mime = (mimetypes.guess_type(filename)[0] or mime).lower()
+    return mime
+
+
+def scrub(message: str, secret: str) -> str:
+    """Never let a key end up in an error message (errors are shown and logged)."""
+    if secret and len(secret) >= 8:
+        message = message.replace(secret, "••••")
+    return message
+
+
+def json_schema(schema: dict) -> dict:
+    """Gemini's schema format -> standard JSON Schema with every property required
+    (missing values are null), as strict structured outputs want it."""
+    t = schema.get("type", "").lower()
+    out: dict = {}
+    if t == "object":
+        props = {k: json_schema(v) for k, v in schema.get("properties", {}).items()}
+        out = {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+    elif t == "array":
+        out = {"type": "array", "items": json_schema(schema.get("items", {}))}
+    else:
+        out = {"type": t}
+        if "enum" in schema:
+            out["enum"] = list(schema["enum"]) + ([None] if schema.get("nullable") else [])
+    if schema.get("nullable"):
+        out["type"] = [out["type"], "null"]
+    return out
+
+
+class GeminiClassifier(DocumentAI):
+    provider = "gemini"
+
     def __init__(self, api_key: str, model: str = "gemini-flash-latest", timeout: int = 30, retries: int = 2):
         self.api_key = api_key
         self.model = model
@@ -107,19 +186,15 @@ class GeminiClassifier:
                         detail = exc.read().decode("utf-8", "replace")[:300]
                     except Exception:
                         detail = ""
-                    raise GeminiError(f"Gemini HTTP {exc.code} {detail}".strip()) from exc
+                    raise GeminiError(scrub(f"Gemini HTTP {exc.code} {detail}".strip(), self.api_key)) from exc
             except (urllib.error.URLError, TimeoutError) as exc:
                 last = exc
             time.sleep(2 * (attempt + 1))
-        raise GeminiError(f"Gemini not reachable: {last}")
+        raise GeminiError(scrub(f"Gemini not reachable: {last}", self.api_key))
 
     @staticmethod
     def _file_part(filename: str, data: bytes, mime: str | None, text: str) -> dict:
-        mime = (mime or "").lower()
-        if mime == "image/jpg":
-            mime = "image/jpeg"
-        if mime not in INLINE_MIME:  # e-mail often says application/octet-stream
-            mime = (mimetypes.guess_type(filename)[0] or mime).lower()
+        mime = normal_mime(filename, mime)
         if mime in INLINE_MIME and data and len(data) <= MAX_INLINE_BYTES:
             return {"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}
         if text.strip():
@@ -146,33 +221,13 @@ class GeminiClassifier:
         except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
             raise GeminiError("Gemini gave no usable answer") from exc
 
-    def extract_data(self, filename: str, data: bytes, mime: str | None, text: str = "") -> dict:
-        """Read the claim details and paid items from one document."""
-        parts = [{"text": _DATA_PROMPT.format(filename=filename)}, self._file_part(filename, data, mime, text)]
-        out = self._ask(parts, DATA_SCHEMA)
-        fields = {k: out.get(k) for k in DATA_FIELDS if out.get(k) not in (None, "")}
-        items = []
-        for it in out.get("items") or []:
-            if not isinstance(it, dict) or not str(it.get("name") or "").strip():
-                continue
-            items.append({"name": str(it["name"]).strip()[:300], "quantity": _num(it.get("quantity")),
-                          "unit_price": _num(it.get("unit_price")), "amount": _num(it.get("amount"))})
-        return {"fields": fields, "items": items}
+    def _ask_doc(self, prompt, filename, data, mime, text, schema) -> dict:
+        return self._ask([{"text": prompt}, self._file_part(filename, data, mime, text)], schema)
 
-    def classify(self, product: Product, filename: str, data: bytes, mime: str | None, text: str = "") -> GeminiResult:
-        parts: list[dict] = [{"text": _prompt(product, filename)}, self._file_part(filename, data, mime, text)]
-        out = self._ask(parts, _schema(product))
-        valid = {d.id for d in product.documents}
-        doc_types = list(dict.fromkeys(d for d in out.get("documents") or [] if d in valid))
-        problems = []
-        prob = PROBLEM_MAP.get(out.get("problem") or "")
-        if prob:
-            problems.append(prob)
-        if out.get("readable") is False and "low_resolution" not in problems:
-            problems.append("low_resolution")
-        fields = {k: out.get(k) for k in ("patient_name", "document_date", "total_amount", "currency") if out.get(k) not in (None, "")}
-        return GeminiResult(doc_types, problems, fields)
-
+    def ping(self) -> str:
+        out = self._ask([{"text": 'Reply with {"ok": true}.'}],
+                        {"type": "OBJECT", "properties": {"ok": {"type": "BOOLEAN"}}, "required": ["ok"]})
+        return "javob keldi" if out.get("ok") else "javob g'alati"
 
 def _num(v):
     try:

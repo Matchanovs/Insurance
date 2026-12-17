@@ -20,7 +20,28 @@
 {%- elif name == "calendar" %}<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>
 {%- elif name == "refresh" %}<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>
 {%- elif name == "telegram" %}<path d="m21.5 4.5-19 7.3 6 2.2 2.3 6.5 3.3-4 5 3.7z"/><path d="m8.5 14 13-9.5"/>
+{%- elif name == "filter" %}<path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/>
+{%- elif name == "gear" %}<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+{%- elif name == "key" %}<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2"/>
+{%- elif name == "bot" %}<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M8 13h.01M16 13h.01M9 17h6"/>
+{%- elif name == "plus" %}<path d="M12 5v14M5 12h14"/>
+{%- elif name == "trash" %}<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
 {%- elif name == "x" %}<path d="M18 6 6 18M6 6l12 12"/>
 {%- endif %}</svg>
 {%- endmacro %}
 {% macro pill(status) -%}<span class="pill t-{{ tone(status) }}"><i></i>{{ status_label(status) }}</span>{%- endmacro %}
+
+{# Excel-style filter on a table column: a funnel button opens a list of values with checkboxes #}
+{% macro colfilter(f) -%}
+<details class="xf{{ ' active' if f.active }}"><summary title="{{ f.title }} bo'yicha saralash" aria-label="{{ f.title }} bo'yicha filtr">{{ icon("filter", 13) }}</summary>
+<form class="xf-pop" method="get">
+{% for k, v in f.keep %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+<div class="xf-h">{{ f.title }}</div>
+{% if f.options|length > 6 %}<input type="search" class="xf-find" placeholder="Qidirish" aria-label="Qiymat qidirish">{% endif %}
+<label class="xf-row xf-all"><input type="checkbox" data-all {{ 'checked' if not f.active }}><span>(Hammasini belgilash)</span></label>
+<div class="xf-list">
+{% for o in f.options %}<label class="xf-row"><input type="checkbox" name="{{ f.name }}" value="{{ o.value }}" {{ 'checked' if o.checked }}><span>{{ o.label }}</span><span class="n">{{ o.count }}</span></label>{% endfor %}
+</div>
+<div class="xf-btns"><a class="btn ghost sm" href="{{ f.clear }}">Tozalash</a><button class="btn sm" type="submit">OK</button></div>
+</form></details>
+{%- endmacro %}

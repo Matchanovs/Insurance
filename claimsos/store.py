@@ -167,6 +167,9 @@ class Store:
             self._conn.execute("ALTER TABLE claims ADD COLUMN decided_at TEXT")
             self._conn.execute("UPDATE claims SET decided_at=updated_at WHERE status IN "
                                "('approved', 'partial', 'pay_denied', 'paid')")
+        if "mailbox" not in claim_cols:
+            # which of the company's mailboxes an email claim came in on (replies go out from it)
+            self._conn.execute("ALTER TABLE claims ADD COLUMN mailbox TEXT")
         tg_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(tg_state)")}
         if "lang" not in tg_cols:
             self._conn.execute("ALTER TABLE tg_state ADD COLUMN lang TEXT")
@@ -229,8 +232,11 @@ class Store:
     VISIBLE = "(channel != 'telegram' OR submitted_at IS NOT NULL)"
 
     def list_claims(self, status: str | None = None, limit: int = 200, statuses=None,
-                    submitted_only: bool = False, search: str = "") -> list[sqlite3.Row]:
+                    submitted_only: bool = False, search: str = "", channels=None) -> list[sqlite3.Row]:
         where, args = [], []
+        if channels:
+            where.append(f"channel IN ({','.join('?' for _ in channels)})")
+            args += list(channels)
         search = (search or "").strip()
         if search:
             like = "%" + search.replace("\\", "").replace("%", "").replace("_", "") + "%"
@@ -452,6 +458,10 @@ class Store:
             c.execute("INSERT INTO app_settings(key, value, secret, updated_at) VALUES (?, ?, ?, ?) "
                       "ON CONFLICT(key) DO UPDATE SET value=excluded.value, secret=excluded.secret, "
                       "updated_at=excluded.updated_at", (key, value, int(secret), now()))
+
+    def set_claim_mailbox(self, claim_id: int, mailbox: str | None) -> None:
+        with self.tx() as c:
+            c.execute("UPDATE claims SET mailbox=? WHERE id=?", (mailbox, claim_id))
 
     def setting_delete(self, key: str) -> None:
         with self.tx() as c:

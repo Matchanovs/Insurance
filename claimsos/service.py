@@ -17,7 +17,7 @@ from . import statuses as st
 from .checker import CheckResult, FileInfo, check_claim
 from .config import Settings
 from .extract import extract, kind_for
-from .gemini import GeminiClassifier, GeminiError
+from .ai import AIError, build_reader
 from .products import Product, load_products
 from .replies import build_reply
 from .store import Store, now
@@ -45,9 +45,31 @@ class ClaimsService:
         self.client_notifiers: dict = {}
         # channel -> fn(address, html_text) that sends a staff message from the dashboard chat
         self.chat_senders: dict = {}
-        self.gemini = (
-            GeminiClassifier(settings.gemini_api_key, settings.gemini_model) if settings.gemini_enabled else None
-        )
+        self.mailboxes = []     # mailboxes added on the Settings page (the Railway one is built by EmailChannel)
+        self.text_overrides: dict = {}   # (key, lang) -> bot text changed on the Settings page
+        self.restart_telegram = None     # async fn set by __main__ to apply a new bot token
+        self.gemini = None      # the AI document reader (any provider), None when AI is off
+        self.ai_error = ""
+        self.reload_ai()
+
+    def reload_ai(self) -> None:
+        """Build the AI reader from the current settings (called again after Settings change)."""
+        provider, key, model, base_url = self.settings.ai_config()
+        try:
+            self.gemini = build_reader(provider, key, model, base_url)
+            self.ai_error = ""
+        except AIError as exc:
+            self.gemini, self.ai_error = None, str(exc)
+            log.warning("AI is off: %s", exc)
+        except Exception as exc:   # e.g. the provider's library is missing
+            self.gemini, self.ai_error = None, "AI could not start"
+            log.warning("AI could not start: %s", exc.__class__.__name__)
+
+    @property
+    def ai_label(self) -> str:
+        if self.gemini is None:
+            return ""
+        return f"{self.gemini.provider} · {getattr(self.gemini, 'model', '')}"
 
     def _classify(self, product: Product, filename: str, data: bytes, mime: str | None, text: str):
         """Return (doc_types, extra_problems, fields, classified_by)."""
@@ -55,18 +77,18 @@ class ClaimsService:
             started = time.monotonic()
             try:
                 r = self.gemini.classify(product, filename, data, mime, text)
-                log.info("Gemini answered in %.1fs", time.monotonic() - started)
+                log.info("AI (%s) answered in %.1fs", self.gemini.provider, time.monotonic() - started)
                 return r.doc_types, r.problems, r.fields, "gemini"
-            except GeminiError as exc:
-                log.warning("Gemini failed after %.1fs, using rules: %s", time.monotonic() - started, exc)
+            except AIError as exc:
+                log.warning("AI failed after %.1fs, using rules: %s", time.monotonic() - started, exc)
             if not text.strip():
-                # OCR was skipped because Gemini was expected to read the file
+                # OCR was skipped because the AI was expected to read the file
                 text = extract(data, filename, mime).text
         return clf.classify(product, filename, text), [], {}, "rules"
 
     def _gemini_reads(self, filename: str, mime: str | None) -> bool:
-        """True when Gemini will look at the file itself, so OCR can be skipped."""
-        return self.gemini is not None and kind_for(filename, mime) in ("image", "pdf")
+        """True when the AI will look at the file itself, so OCR can be skipped."""
+        return self.gemini is not None and kind_for(filename, mime) in getattr(self.gemini, "reads", ("image", "pdf"))
 
     # ---- helpers ----------------------------------------------------------
     def product(self, claim: sqlite3.Row) -> Product | None:
@@ -285,7 +307,7 @@ class ClaimsService:
     # ---- reading the documents into a table (part 2) -----------------------------------
     def start_extraction(self, claim_id: int, wait: bool = False) -> bool:
         if self.gemini is None:
-            self.store.set_claim_data(claim_id, state="failed", error="Gemini o'chiq (GEMINI_API_KEY yo'q)")
+            self.store.set_claim_data(claim_id, state="failed", error="AI o'chiq (Sozlamalarda AI kaliti yo'q)")
             return False
         if self.store.claim_data(claim_id)["state"] == "running":
             return False
@@ -310,7 +332,7 @@ class ClaimsService:
                     continue
                 try:
                     out = self.gemini.extract_data(f["filename"], data, f["mime"], f["text_excerpt"] or "")
-                except GeminiError as exc:
+                except AIError as exc:
                     errors.append(f"{f['filename']}: {exc}")
                     continue
                 per_file.append((f, json.loads(f["doc_types"]), out))

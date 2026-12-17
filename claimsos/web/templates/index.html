@@ -4,21 +4,21 @@
 {% block heading %}Kelib tushgan arizalar{% endblock %}
 {% block body %}
 <div class="kpis">
-<a class="card kpi" href="/?status=in_review"><div class="ki k-info">{{ icon("inbox", 20) }}</div><div><div class="kl">Tekshirish kerak</div><div class="kv">{{ kpi.review }}</div><div class="ks">mijoz yuborgan, xodim kutilmoqda</div></div></a>
+<a class="card kpi" href="/?status=in_review&status=complete"><div class="ki k-info">{{ icon("inbox", 20) }}</div><div><div class="kl">Tekshirish kerak</div><div class="kv">{{ kpi.review }}</div><div class="ks">mijoz yuborgan, xodim kutilmoqda</div></div></a>
 <a class="card kpi" href="/?status=needs_docs"><div class="ki k-warn">{{ icon("clock", 20) }}</div><div><div class="kl">Mijozdan kutilmoqda</div><div class="kv">{{ kpi.needs_docs }}</div><div class="ks">kamchilik yuborilgan</div></div></a>
 <div class="card kpi"><div class="ki k-gold">{{ icon("calendar", 20) }}</div><div><div class="kl">Bugun kelgan</div><div class="kv">{{ kpi.today }}</div><div class="ks">yangi arizalar</div></div></div>
 <a class="card kpi" href="/accepted"><div class="ki k-ok">{{ icon("check", 20) }}</div><div><div class="kl">Bugun qabul qilingan</div><div class="kv">{{ kpi.accepted_today }}</div><div class="ks">2-qismga o'tgan</div></div></a>
 </div>
 <div class="card">
 <div class="toolbar">
-<nav class="seg">
-<a href="/{{ '?q=' ~ q if q }}" class="{{ 'on' if not status }}">Hammasi <span class="n">{{ total }}</span></a>
-{% for x in statuses %}{% if counts[x] or status == x %}<a href="/?status={{ x }}{{ '&q=' ~ q if q }}" class="{{ 'on' if status == x }}">{{ status_label(x) }} <span class="n">{{ counts[x] }}</span></a>{% endif %}{% endfor %}
-</nav>
-<form class="tsearch" method="get" action="/">{% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+<div class="fchips"><span class="rcount">{{ rows|length }} ta ariza{% if filtered %} (jami {{ total }}){% endif %}</span>
+{% for f in filters.values() if f.active %}<a class="fchip" href="{{ f.clear }}" title="Filtrni olib tashlash"><b>{{ f.title }}:</b> {{ f.summary }} {{ icon("x", 13) }}</a>{% endfor %}
+{% if filtered %}<a class="btn ghost sm" href="{{ clear_all }}">Hammasini tozalash</a>{% endif %}
+</div>
+<form class="tsearch" method="get" action="/">{% for k, v in keep %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
 <input type="search" name="q" value="{{ q }}" placeholder="Shu ro'yxatdan qidirish"><button class="btn ghost sm">{{ icon("search", 15) }}</button></form>
 </div>
-{% set empty_text = "Bu bo'limda arizalar yo'q." if (status or q) else "Hozircha arizalar yo'q. Mijoz botda «Tasdiqlash va yuborish»ni bosganda ariza shu yerda paydo bo'ladi." %}
+{% set empty_text = "Filtrga mos ariza yo'q." if filtered else "Hozircha arizalar yo'q. Mijoz botda «Tasdiqlash va yuborish»ni bosganda ariza shu yerda paydo bo'ladi." %}
 {% include "_claims_table.html" %}
 </div>
 <p class="muted" style="margin-top:14px;font-size:13px">Hujjatlar to'liq bo'lsa, arizani oching va «Qabul qilish»ni bosing: u «Qabul qilinganlar»ga o'tadi, hujjatlar jadvalga o'qiladi va {{ review_days }} kunlik ko'rib chiqish muddati boshlanadi.</p>

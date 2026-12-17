@@ -211,7 +211,6 @@ def build_application(service: ClaimsService) -> Application:
         own = bool(update.effective_user and contact.user_id == update.effective_user.id)
         await run(update, flow.phone, chat, hint, contact.phone_number or "", own)
 
-    staff_chat = service.settings.telegram_staff_chat_id
     loop_holder = {}
 
     async def post_init(app_):
@@ -272,21 +271,32 @@ def build_application(service: ClaimsService) -> Application:
     service.client_notifiers["telegram"] = notify_client
     service.chat_senders["telegram"] = lambda chat_id, text: _deliver(chat_id, text)
 
-    if staff_chat:
-        def notify_complete(claim):
-            loop = loop_holder.get("loop")
-            if not loop or claim["channel"] == "telegram":   # Telegram claims reach staff on submit
-                return
-            text = f"✅ {claim['ref']}: all documents received ({claim['channel']}, {claim['contact_name'] or claim['contact']})."
-            asyncio.run_coroutine_threadsafe(app.bot.send_message(staff_chat, text), loop)
+    def notify_complete(claim):
+        staff_chat = service.settings.telegram_staff_chat_id   # read each time: Settings may change it
+        loop = loop_holder.get("loop")
+        if not staff_chat or not loop or claim["channel"] == "telegram":   # Telegram claims reach staff on submit
+            return
+        text = f"✅ {claim['ref']}: all documents received ({claim['channel']}, {claim['contact_name'] or claim['contact']})."
+        asyncio.run_coroutine_threadsafe(app.bot.send_message(staff_chat, text), loop)
 
-        def notify_submit(claim):
-            loop = loop_holder.get("loop")
-            if not loop:
-                return
-            text = f"{claim['ref']}: claim submitted for review (policy {claim['policy_no'] or '—'}, {claim['contact_name'] or claim['contact']})."
-            asyncio.run_coroutine_threadsafe(app.bot.send_message(staff_chat, text), loop)
+    def notify_submit(claim):
+        staff_chat = service.settings.telegram_staff_chat_id
+        loop = loop_holder.get("loop")
+        if not staff_chat or not loop:
+            return
+        text = f"{claim['ref']}: claim submitted for review (policy {claim['policy_no'] or '—'}, {claim['contact_name'] or claim['contact']})."
+        asyncio.run_coroutine_threadsafe(app.bot.send_message(staff_chat, text), loop)
 
-        service.on_complete.append(notify_complete)
-        service.on_submit.append(notify_submit)
+    # tagged so a restart with a new token can take this bot's callbacks off again
+    notify_complete._telegram = notify_submit._telegram = True
+    service.on_complete.append(notify_complete)
+    service.on_submit.append(notify_submit)
     return app
+
+
+def detach(service: ClaimsService) -> None:
+    """Remove a stopped bot's hooks from the service."""
+    service.client_notifiers.pop("telegram", None)
+    service.chat_senders.pop("telegram", None)
+    service.on_complete[:] = [cb for cb in service.on_complete if not getattr(cb, "_telegram", False)]
+    service.on_submit[:] = [cb for cb in service.on_submit if not getattr(cb, "_telegram", False)]

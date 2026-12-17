@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "ui.html" import icon, pill %}
+{% extends "base.html" %}{% from "ui.html" import icon, pill, colfilter %}
 {% block title %}Qabul qilinganlar{% endblock %}
 {% block crumb %}<span class="crumb">2-qism</span>{% endblock %}
 {% block heading %}Qabul qilinganlar{% endblock %}
@@ -11,17 +11,16 @@
 </div>
 <div class="card">
 <div class="toolbar">
-<nav class="seg">
-<a href="/accepted{{ '?q=' ~ q if q }}" class="{{ 'on' if not status and not due }}">Hammasi <span class="n">{{ counts.values()|sum }}</span></a>
-{% for x in statuses %}<a href="/accepted?status={{ x }}{{ '&q=' ~ q if q }}" class="{{ 'on' if status == x }}">{{ status_label(x) }} <span class="n">{{ counts[x] }}</span></a>{% endfor %}
-{% if due %}<a class="on" href="/accepted">{{ "Muddati o'tgan" if due == "overdue" else "Muddati yaqin" }} {{ icon("x", 13) }}</a>{% endif %}
-</nav>
-<form class="tsearch" method="get" action="/accepted">{% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+<div class="fchips"><span class="rcount">{{ rows|length }} ta ariza{% if filtered %} (jami {{ total }}){% endif %}</span>
+{% for f in filters.values() if f.active %}<a class="fchip" href="{{ f.clear }}" title="Filtrni olib tashlash"><b>{{ f.title }}:</b> {{ f.summary }} {{ icon("x", 13) }}</a>{% endfor %}
+{% if filtered %}<a class="btn ghost sm" href="{{ clear_all }}">Hammasini tozalash</a>{% endif %}
+</div>
+<form class="tsearch" method="get" action="/accepted">{% for k, v in keep %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
 <input type="search" name="q" value="{{ q }}" placeholder="Shu ro'yxatdan qidirish"><button class="btn ghost sm">{{ icon("search", 15) }}</button>
-<a class="btn ghost sm" href="/accepted/export.xlsx{% if status %}?status={{ status }}{% endif %}">{{ icon("download", 15) }}<span class="hide-sm">Excel</span></a></form>
+<a class="btn ghost sm" href="{{ export_url }}">{{ icon("download", 15) }}<span class="hide-sm">Excel</span></a></form>
 </div>
 <div class="scroll-x"><table class="tbl">
-<thead><tr><th>Ariza</th><th>F.I.Sh.</th><th class="hide-sm">Klinika / tashxis</th><th class="hide-sm">Xizmat sanasi</th><th>Summa</th><th>Muddat</th><th>Holati</th></tr></thead>
+<thead><tr><th>Ariza</th><th>F.I.Sh.</th><th class="hide-sm">Klinika / tashxis</th><th class="hide-sm">Xizmat sanasi</th><th>Summa</th><th>Muddat{{ colfilter(filters.due) }}</th><th>Holati{{ colfilter(filters.status) }}</th></tr></thead>
 <tbody>
 {% for r in rows %}{% set f = (r.data.fields if r.data and r.data.fields else {}) %}<tr data-href="/claims/{{ r.c.id }}">
 <td><a class="ref" href="/claims/{{ r.c.id }}">{{ r.c.ref }}</a><span class="sub">{{ f.policy_no or r.c.policy_no or "polis —" }}</span></td>
@@ -31,7 +30,7 @@
 <td class="num" style="font-weight:600">{{ r.total or "—" }}</td>
 <td>{% set d = r.deadline %}{% if d %}<span class="pill t-{{ {'ok':'mute','soon':'warn','overdue':'bad','done':('warn' if d.late else 'ok')}[d.state] }}" title="Muddat: {{ d.due }}"><i></i>{{ d.text }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
 <td>{{ pill(r.c.status) }}</td></tr>
-{% else %}<tr><td colspan="7"><div class="empty">{{ icon("check", 28) }}<br>{{ "Bu bo'limda arizalar yo'q." if (status or q or due) else "Hali qabul qilingan arizalar yo'q." }}</div></td></tr>{% endfor %}
+{% else %}<tr><td colspan="7"><div class="empty">{{ icon("check", 28) }}<br>{{ "Filtrga mos ariza yo'q." if filtered else "Hali qabul qilingan arizalar yo'q." }}</div></td></tr>{% endfor %}
 </tbody></table></div>
 </div>
 {% endblock %}

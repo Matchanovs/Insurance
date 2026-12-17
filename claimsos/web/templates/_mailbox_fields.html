@@ -1,0 +1,19 @@
+<div class="kind"><label><input type="radio" name="kind" value="gmail" {{ "checked" if not b or b.kind == "gmail" }}> Gmail / Google Workspace</label>
+<label><input type="radio" name="kind" value="domain" {{ "checked" if b and b.kind == "domain" }}> Kompaniya domeni (boshqa server)</label></div>
+<div class="grid2">
+<label>Email manzili<input type="email" name="address" value="{{ b.address if b else '' }}" placeholder="claims@kompaniya.uz" required spellcheck="false"></label>
+<label>Nomi (ixtiyoriy)<input type="text" name="label" value="{{ b.label if b else '' }}" placeholder="Masalan: Da'volar bo'limi"></label>
+<label><span><span class="gm-only">Ilova paroli (App password)</span><span class="dom-only">Parol</span></span>
+<input type="password" name="password" autocomplete="new-password" placeholder="{{ 'Saqlangan, o‘zgartirish uchun kiriting' if b else '' }}" {{ "" if b else "required" }}></label>
+<label class="dom-only">Login (manzildan farq qilsa)<input type="text" name="user" value="{{ b.user if b else '' }}" spellcheck="false"></label>
+</div>
+<div class="gm-only muted" style="font-size:12.5px">Gmail oddiy parolni qabul qilmaydi. Google hisobida 2 bosqichli tasdiqlashni yoqing, so'ng <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a> sahifasida ilova paroli yarating va shu yerga kiriting (16 ta harf).</div>
+<div class="grid2 dom-only">
+<label>IMAP server (kiruvchi)<input type="text" name="imap_host" value="{{ b.imap_host if b and b.kind == 'domain' else '' }}" placeholder="mail.kompaniya.uz" spellcheck="false"></label>
+<label>IMAP port<input type="number" name="imap_port" value="{{ b.imap_port if b else 993 }}"></label>
+<label>SMTP server (chiquvchi)<input type="text" name="smtp_host" value="{{ b.smtp_host if b and b.kind == 'domain' else '' }}" placeholder="mail.kompaniya.uz" spellcheck="false"></label>
+<label>SMTP port<input type="number" name="smtp_port" value="{{ b.smtp_port if b else 465 }}"></label>
+<label>SMTP himoyasi<select name="smtp_security"><option value="ssl">SSL/TLS (odatda 465)</option><option value="starttls" {{ "selected" if b and b.smtp_starttls }}>STARTTLS (odatda 587)</option></select></label>
+<label>Papka<input type="text" name="imap_folder" value="{{ b.imap_folder if b else 'INBOX' }}"></label>
+</div>
+<input type="hidden" name="enabled" value="{{ '1' if not b or b.enabled else '' }}">

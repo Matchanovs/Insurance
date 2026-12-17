@@ -16,6 +16,7 @@ Every message goes out in the chat's one language.
 from __future__ import annotations
 
 import html
+import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -26,6 +27,8 @@ from ..products import for_channel
 from ..replies import problem_text
 from ..service import ClaimsService
 from ..store import now as now_iso
+
+log = logging.getLogger(__name__)
 
 BLOCKING = {"empty", "unreadable", "password_protected", "unsupported_type", "too_large"}
 LANGS = ["uz", "ru", "en"]
@@ -412,7 +415,14 @@ class TelegramFlow:
     def ui(self, key: str, lang: str, **kw) -> str:
         """A UI text with its values escaped (the templates themselves hold the HTML)."""
         kw.setdefault("company", self.company)
-        return UI[key][lang].format(**{k: esc(v) for k, v in kw.items()})
+        values = {k: esc(v) for k, v in kw.items()}
+        custom = getattr(self.svc, "text_overrides", {}).get((key, lang))
+        if custom:
+            try:
+                return custom.format(**values)
+            except (KeyError, IndexError, ValueError):
+                log.warning("custom bot text %s/%s is broken, using the default", key, lang)
+        return UI[key][lang].format(**values)
 
     def _step(self, chat_id: str) -> tuple[int | None, dict]:
         return self.store.tg_get(chat_id)

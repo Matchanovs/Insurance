@@ -3,13 +3,14 @@ queued email replies. Protected with a username and password
 (ADMIN_USER / ADMIN_PASSWORD)."""
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
@@ -36,10 +37,46 @@ FLASH = {
     "sent": "Mijozga bot orqali yuborildi.", "outbox": "Xabar Outbox'ga qo'yildi (email).",
     "not sent": "Holat o'zgardi, mijozga xabar yuborilmadi.", "saved": "Saqlandi.",
     "extract": "Hujjatlar qayta o'qilmoqda. Bir necha soniyadan so'ng sahifani yangilang.",
-    "no_gemini": "Gemini o'chiq, hujjatlarni avtomatik o'qib bo'lmaydi.",
+    "no_gemini": "AI o'chiq, hujjatlarni avtomatik o'qib bo'lmaydi. Uni Sozlamalar → AI bo'limida ulang.",
 }
+CHANNELS = {"telegram": "Telegram", "email": "Email"}
+DUE_LABELS = {"overdue": "Muddati o'tgan", "soon": "Muddati yaqin", "ok": "Muddat bor", "done": "Qaror chiqarilgan"}
 TG_PROFILE_LABELS = [("full_name", "F.I.Sh."), ("phone", "Telefon"), ("pinfl", "JShShIR"),
                      ("passport", "Pasport"), ("birth_date", "Tug'ilgan sana")]
+
+
+def picked(values, allowed) -> list[str]:
+    """The ticked values of an Excel-style column filter. All or none ticked means no filter."""
+    out = []
+    for v in values or []:
+        if v in allowed and v not in out:
+            out.append(v)
+    return [] if set(out) >= set(allowed) else out
+
+
+def page_url(path: str, params: dict) -> str:
+    pairs = [(k, x) for k, v in params.items() for x in (v if isinstance(v, (list, tuple)) else [v]) if x]
+    return path + ("?" + urlencode(pairs) if pairs else "")
+
+
+def column_filters(path: str, params: dict, columns: dict) -> dict:
+    """What the template needs to draw each column's filter.
+
+    columns: name -> (title, [(value, label, count)]). params: every current query value.
+    """
+    out = {}
+    for name, (title, options) in columns.items():
+        chosen = params.get(name) or []
+        keep = {k: v for k, v in params.items() if k != name}
+        out[name] = {
+            "name": name, "title": title, "active": bool(chosen),
+            "options": [{"value": v, "label": lab, "count": n, "checked": not chosen or v in chosen}
+                        for v, lab, n in options],
+            "keep": [(k, x) for k, v in keep.items() for x in (v if isinstance(v, list) else [v]) if x],
+            "clear": page_url(path, keep),
+            "summary": ", ".join(lab for v, lab, _ in options if v in chosen),
+        }
+    return out
 
 
 def _mask(v, keep: int = 4) -> str:
@@ -169,8 +206,14 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
                 raise HTTPException(403, "Cross-site request refused")
         return True
 
+    from ..admin_settings import AdminSettings
+    admin = getattr(service, "admin", None) or AdminSettings(service)
+    service.admin = admin
+
     local, dt, ago, is_today = make_time_helpers(s.tz_offset_hours)
-    TEMPLATES.env.filters.update(dt=dt, ago=ago)
+    from ..admin_settings import PLACEHOLDER_RE
+    TEMPLATES.env.filters.update(dt=dt, ago=ago,
+                                 regex_placeholders=lambda t: sorted(set(PLACEHOLDER_RE.findall(t or ""))))
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     def deadline(c):
@@ -189,10 +232,15 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
                 "overdue": sum(1 for c in open2 if (deadline(c) or {}).get("state") == "overdue"),
                 "chat": waiting_chats(), "outbox": len(store.outbox())}
 
+    def ai_name() -> str:
+        from ..ai import PROVIDERS
+        g = service.gemini
+        return PROVIDERS.get(s.ai_provider, {}).get("label", "").split(" (")[0] if g is not None else ""
+
     def render(request: Request, name: str, **ctx):
         ctx.update(company=s.company_name, auto_reply=s.email_auto_reply,
                    email_on=s.email_enabled, telegram_on=s.telegram_enabled,
-                   gemini_on=service.gemini is not None, nav=nav_counts(),
+                   gemini_on=service.gemini is not None, ai_name=ai_name(), nav=nav_counts(),
                    review_days=s.review_days, deadline=deadline)
         ctx.setdefault("page", name.split(".")[0])
         return TEMPLATES.TemplateResponse(request, name, ctx)
@@ -255,18 +303,26 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
         return {x: stats.get(x, 0) for x in statuses}
 
     @app.get("/", response_class=HTMLResponse)
-    def index(request: Request, status: str | None = None, q: str = "", _=Depends(auth)):
-        if status not in st.PART1:
-            status = None
-        claims = store.list_claims(status, submitted_only=True, search=q) if status else \
-            store.list_claims(statuses=st.PART1, submitted_only=True, search=q)
+    def index(request: Request, status: list[str] = Query(default=[]), channel: list[str] = Query(default=[]),
+              q: str = "", _=Depends(auth)):
+        status, channel = picked(status, st.PART1), picked(channel, CHANNELS)
+        claims = store.list_claims(statuses=status or st.PART1, submitted_only=True, search=q,
+                                   channels=channel or None, limit=1000)
         visible = store.list_claims(statuses=st.ALL, submitted_only=True, limit=5000)
         kpi = {"review": sum(1 for c in visible if c["status"] in st.TO_REVIEW),
                "needs_docs": sum(1 for c in visible if c["status"] == "needs_docs"),
                "today": sum(1 for c in visible if is_today(c["submitted_at"] or c["created_at"])),
                "accepted_today": sum(1 for c in visible if is_today(c["accepted_at"]))}
-        return render(request, "index.html", rows=claim_rows(claims), counts=counts(st.PART1), status=status,
-                      statuses=st.PART1, q=q, kpi=kpi, total=sum(counts(st.PART1).values()))
+        part1 = [c for c in visible if c["status"] in st.PART1]
+        n = counts(st.PART1)
+        params = {"status": status, "channel": channel, "q": q}
+        filters = column_filters("/", params, {
+            "status": ("Holati", [(x, st.label(x), n[x]) for x in st.PART1]),
+            "channel": ("Kanal", [(k, v, sum(1 for c in part1 if c["channel"] == k)) for k, v in CHANNELS.items()]),
+        })
+        return render(request, "index.html", rows=claim_rows(claims), q=q, kpi=kpi, filters=filters,
+                      total=sum(n.values()), keep=[("status", x) for x in status] + [("channel", x) for x in channel],
+                      filtered=bool(status or channel or q), clear_all=page_url("/", {}))
 
     @app.get("/search", response_class=HTMLResponse)
     def search(request: Request, q: str = "", _=Depends(auth)):
@@ -279,28 +335,36 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
         return render(request, "search.html", rows=claim_rows(claims), q=q, page="search")
 
     @app.get("/accepted", response_class=HTMLResponse)
-    def accepted(request: Request, status: str | None = None, q: str = "", due: str = "", _=Depends(auth)):
-        if status not in st.PART2:
-            status = None
-        claims = store.list_claims(status, search=q) if status else store.list_claims(statuses=st.PART2, search=q)
+    def accepted(request: Request, status: list[str] = Query(default=[]), due: list[str] = Query(default=[]),
+                 q: str = "", _=Depends(auth)):
+        status, due = picked(status, st.PART2), picked(due, DUE_LABELS)
+        claims = store.list_claims(statuses=status or st.PART2, search=q, limit=1000)
         rows = claim_rows(claims, with_data=True)
-        if due in ("overdue", "soon"):
-            rows = [r for r in rows if (r["deadline"] or {}).get("state") == due]
-        else:
-            due = ""
-        open2 = [c for c in store.list_claims("accepted", limit=5000)]
+        if due:
+            rows = [r for r in rows if (r["deadline"] or {}).get("state") in due]
+        all2 = store.list_claims(statuses=st.PART2, limit=5000)
+        open2 = [c for c in all2 if c["status"] == "accepted"]
         states = [(deadline(c) or {}).get("state") for c in open2]
+        all_states = [(deadline(c) or {}).get("state") for c in all2]
         paid = 0.0
         for c in store.list_claims("paid", limit=5000):
             paid += sum(i["amount"] or 0 for i in store.items(c["id"]))
         kpi = {"open": len(open2), "soon": states.count("soon"), "overdue": states.count("overdue"),
                "paid": _money(paid)}
-        return render(request, "accepted.html", rows=rows, counts=counts(st.PART2),
-                      status=status, statuses=st.PART2, q=q, due=due, kpi=kpi)
+        n = counts(st.PART2)
+        params = {"status": status, "due": due, "q": q}
+        filters = column_filters("/accepted", params, {
+            "status": ("Holati", [(x, st.label(x), n[x]) for x in st.PART2]),
+            "due": ("Muddat", [(k, v, all_states.count(k)) for k, v in DUE_LABELS.items()]),
+        })
+        return render(request, "accepted.html", rows=rows, q=q, kpi=kpi, filters=filters,
+                      total=sum(n.values()), keep=[("status", x) for x in status] + [("due", x) for x in due],
+                      filtered=bool(status or due or q), clear_all=page_url("/accepted", {}),
+                      export_url=page_url("/accepted/export.xlsx", {"status": status}))
 
     @app.get("/accepted/export.xlsx")
-    def export_all(status: str | None = None, _=Depends(auth)):
-        claims = store.list_claims(status) if status in st.PART2 else store.list_claims(statuses=st.PART2, limit=5000)
+    def export_all(status: list[str] = Query(default=[]), _=Depends(auth)):
+        claims = store.list_claims(statuses=picked(status, st.PART2) or st.PART2, limit=5000)
         data = excel.claims_workbook(store, claims, FIELD_ORDER, FIELD_LABELS)
         return Response(data, media_type=excel.MIME,
                         headers={"Content-Disposition": 'attachment; filename="qabul-qilinganlar.xlsx"'})
@@ -536,5 +600,184 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
         tmp.write_bytes(data)
         tmp.replace(target)
         return RedirectResponse(f"/checklists?saved={product_id}", 303)
+
+    # ---- Settings (admin) -----------------------------------------------------
+    from ..admin_settings import BY_KEY, SECTIONS, telegram_get_me
+    from ..ai import PROVIDERS
+    from ..channels.telegram_flow import LANGS, UI
+    from .. import mailbox as mb
+
+    def back(tab: str, msg: str = "", err: str = "", extra: str = "") -> RedirectResponse:
+        q = {"tab": tab}
+        if msg:
+            q["msg"] = msg
+        if err:
+            q["err"] = err
+        return RedirectResponse("/settings?" + urlencode(q) + extra, 303)
+
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings_page(request: Request, tab: str = "general", msg: str = "", err: str = "", key: str = "",
+                      _=Depends(auth)):
+        if tab not in SECTIONS:
+            tab = "general"
+        runner = getattr(service, "telegram_runner", None)
+        ctx = dict(tab=tab, sections=SECTIONS, fields=admin.view(tab) if tab in ("general", "telegram", "ai") else [],
+                   flash=msg, err=err, problems=admin.problems, key_ready=admin.box.ready, page="settings")
+        if tab == "telegram":
+            ctx["bot"] = {"running": bool(runner and runner.running), "error": runner.error if runner else "",
+                          "managed": runner is not None}
+        if tab == "ai":
+            ctx.update(providers=PROVIDERS, ai_on=service.gemini is not None, ai_error=service.ai_error,
+                       ai_model=getattr(service.gemini, "model", "") if service.gemini else "",
+                       ai_provider_now=s.ai_config()[0],
+                       providers_json=json.dumps({k: {"model": v.get("model", ""), "base_url": v.get("base_url", ""),
+                                                      "keys": v.get("keys", "")} for k, v in PROVIDERS.items()}
+                                                 ).replace("<", "\\u003c"))
+        if tab == "email":
+            boxes = email_channel.boxes() if email_channel else []
+            ctx.update(boxes=boxes, status=(email_channel.status if email_channel else {}))
+        if tab == "texts":
+            custom = service.text_overrides
+            ctx.update(langs=LANGS, texts=UI, custom=custom, key=key if key in UI else "",
+                       changed={k for k, _ in custom})
+        return render(request, "settings.html", **ctx)
+
+    @app.post("/settings/save/{section}")
+    async def settings_save(request: Request, section: str, _=Depends(auth)):
+        if section not in ("general", "telegram", "ai"):
+            raise HTTPException(404)
+        form = dict(await request.form())
+        old_token = s.telegram_token
+        errors, changed = admin.save(section, form)
+        if errors:
+            return back(section, err=" · ".join(errors))
+        if not changed:
+            return back(section, msg="O'zgarish yo'q.")
+        note = "Saqlandi va darhol qo'llandi."
+        if "telegram_token" in changed and s.telegram_token != old_token and service.restart_telegram:
+            await service.restart_telegram()
+            runner = getattr(service, "telegram_runner", None)
+            note = ("Saqlandi. Bot yangi token bilan qayta ishga tushdi." if runner and runner.running
+                    else "Saqlandi, lekin bot ishga tushmadi: tokenni tekshiring.")
+        if section == "ai" and service.gemini is None and s.ai_config()[1]:
+            note = f"Saqlandi, lekin AI ishga tushmadi: {service.ai_error}"
+        return back(section, msg=note)
+
+    @app.post("/settings/reset/{key}")
+    async def settings_reset(key: str, _=Depends(auth)):
+        f = BY_KEY.get(key)
+        if f is None:
+            raise HTTPException(404)
+        old_token = s.telegram_token
+        admin.reset(key)
+        if key == "telegram_token" and s.telegram_token != old_token and service.restart_telegram:
+            await service.restart_telegram()
+        return back(f.section, msg=f"«{f.label}» Railway qiymatiga qaytarildi.")
+
+    @app.post("/settings/test/telegram")
+    async def settings_test_telegram(_=Depends(auth)):
+        if not s.telegram_token:
+            return back("telegram", err="Bot tokeni kiritilmagan.")
+        try:
+            name = await asyncio.to_thread(telegram_get_me, s.telegram_token)
+        except RuntimeError as exc:
+            return back("telegram", err=str(exc))
+        return back("telegram", msg=f"Token ishlayapti: bot {name}.")
+
+    @app.post("/settings/test/ai")
+    async def settings_test_ai(_=Depends(auth)):
+        if service.gemini is None:
+            return back("ai", err=service.ai_error or "AI kaliti kiritilmagan.")
+        try:
+            answer = await asyncio.to_thread(service.gemini.ping)
+        except Exception as exc:
+            from ..gemini import scrub
+            return back("ai", err="AI javob bermadi: " + scrub(str(exc), s.ai_config()[1])[:200])
+        return back("ai", msg=f"AI ishlayapti ({service.gemini.provider}, {getattr(service.gemini, 'model', '')}): {answer}.")
+
+    def _boxes_saved() -> list:
+        return [b for b in service.mailboxes]
+
+    @app.post("/settings/email/add")
+    async def mailbox_add(request: Request, _=Depends(auth)):
+        form = dict(await request.form())
+        form.setdefault("enabled", "1")
+        try:
+            box = mb.from_form(form)
+        except ValueError as exc:
+            return back("email", err=str(exc))
+        boxes = _boxes_saved()
+        if any(b.address == box.address for b in (email_channel.boxes() if email_channel else [])):
+            return back("email", err="Bu manzil allaqachon qo'shilgan.")
+        import time as _time
+        box.since = _time.strftime("%d-%b-%Y")      # read mail from today on, never the old history
+        try:
+            admin.save_mailboxes(boxes + [box])
+        except RuntimeError as exc:
+            return back("email", err=str(exc))
+        problems = await asyncio.to_thread(email_channel.test_box, box) if email_channel else []
+        if problems:
+            return back("email", err=f"{box.address} saqlandi, lekin ulanmadi: " + "; ".join(problems))
+        return back("email", msg=f"{box.address} qo'shildi va ulanish tekshirildi.")
+
+    def _find_box(box_id: str):
+        boxes = _boxes_saved()
+        box = next((b for b in boxes if b.id == box_id), None)
+        if box is None:
+            raise HTTPException(404)
+        return boxes, box
+
+    @app.post("/settings/email/{box_id}/save")
+    async def mailbox_save(request: Request, box_id: str, _=Depends(auth)):
+        boxes, old = _find_box(box_id)
+        form = dict(await request.form())
+        try:
+            new = mb.from_form(form, old)
+        except ValueError as exc:
+            return back("email", err=str(exc))
+        new.since = old.since
+        if any(b.address == new.address and b.id != box_id for b in (email_channel.boxes() if email_channel else [])):
+            return back("email", err="Bu manzil allaqachon qo'shilgan.")
+        try:
+            admin.save_mailboxes([new if b.id == box_id else b for b in boxes])
+        except RuntimeError as exc:
+            return back("email", err=str(exc))
+        return back("email", msg=f"{new.address} saqlandi.")
+
+    @app.post("/settings/email/{box_id}/toggle")
+    def mailbox_toggle(box_id: str, _=Depends(auth)):
+        boxes, box = _find_box(box_id)
+        box.enabled = not box.enabled
+        admin.save_mailboxes(boxes)
+        return back("email", msg=f"{box.address} {'yoqildi' if box.enabled else 'o‘chirildi'}.")
+
+    @app.post("/settings/email/{box_id}/delete")
+    def mailbox_delete(box_id: str, _=Depends(auth)):
+        boxes, box = _find_box(box_id)
+        admin.save_mailboxes([b for b in boxes if b.id != box_id])
+        return back("email", msg=f"{box.address} ro'yxatdan olib tashlandi. Avvalgi xatlar va arizalar saqlanib qoladi.")
+
+    @app.post("/settings/email/{box_id}/test")
+    async def mailbox_test(box_id: str, _=Depends(auth)):
+        box = email_channel.box(box_id) if email_channel else None
+        if box is None:
+            raise HTTPException(404)
+        problems = await asyncio.to_thread(email_channel.test_box, box)
+        if problems:
+            return back("email", err=f"{box.address}: " + "; ".join(problems))
+        return back("email", msg=f"{box.address}: IMAP va SMTP ishlayapti.")
+
+    @app.post("/settings/texts/{key}/{lang}")
+    async def text_save(request: Request, key: str, lang: str, _=Depends(auth)):
+        if key not in UI or lang not in LANGS:
+            raise HTTPException(404)
+        form = await request.form()
+        if form.get("reset"):
+            admin.reset_text(key, lang)
+            return back("texts", msg="Asl matn qaytarildi.", extra=f"&key={quote(key)}")
+        err = admin.save_text(key, lang, str(form.get("text") or ""), UI[key][lang])
+        if err:
+            return back("texts", err=err, extra=f"&key={quote(key)}")
+        return back("texts", msg="Matn saqlandi. Bot keyingi xabardan boshlab shu matnni yuboradi.", extra=f"&key={quote(key)}")
 
     return app

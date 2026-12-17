@@ -1,6 +1,6 @@
-{% from "ui.html" import icon, pill %}
+{% from "ui.html" import icon, pill, colfilter %}
 <div class="scroll-x"><table class="tbl">
-<thead><tr><th>Ariza</th><th>Mijoz</th><th class="hide-sm">Polis</th><th class="hide-sm">Kanal</th><th>Hujjatlar</th><th>Holati</th><th class="hide-sm">Kelgan</th></tr></thead>
+<thead><tr><th>Ariza</th><th>Mijoz</th><th class="hide-sm">Polis</th><th class="hide-sm">Kanal{% if filters %}{{ colfilter(filters.channel) }}{% endif %}</th><th>Hujjatlar</th><th>Holati{% if filters %}{{ colfilter(filters.status) }}{% endif %}</th><th class="hide-sm">Kelgan</th></tr></thead>
 <tbody>
 {% for r in rows %}<tr data-href="/claims/{{ r.c.id }}">
 <td><a class="ref" href="/claims/{{ r.c.id }}">{{ r.c.ref }}</a><span class="sub">{{ r.product }}</span></td>

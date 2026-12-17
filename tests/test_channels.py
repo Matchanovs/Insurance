@@ -104,9 +104,10 @@ def test_email_same_message_twice_is_skipped(service):
 def test_email_auto_reply_sends_and_limits(service, monkeypatch):
     service.settings.email_auto_reply = True
     service.settings.smtp_host = "smtp.example"
+    service.settings.smtp_user, service.settings.smtp_password = "claims@insurer.example", "test-pass"
     ch = EmailChannel(service)
     sent = []
-    monkeypatch.setattr(ch, "smtp_send", lambda m: sent.append(m))
+    monkeypatch.setattr(ch, "smtp_send", lambda m, box: sent.append(m))
     out = ch.process(make_email("ДМС", "", [], msg_id="<g1@x>"))
     assert out["status"] == "sent" and len(sent) == 1
     assert sent[0]["Auto-Submitted"] == "auto-replied" and sent[0]["In-Reply-To"] == "<g1@x>"
@@ -163,9 +164,10 @@ def test_dashboard_claim_page_and_manual_type(service, monkeypatch):
 
 def test_dashboard_outbox_send(service, monkeypatch):
     service.settings.smtp_host = "smtp.example"
+    service.settings.smtp_user, service.settings.smtp_password = "claims@insurer.example", "test-pass"
     ch = EmailChannel(service)
     sent = []
-    monkeypatch.setattr(ch, "smtp_send", lambda m: sent.append(m))
+    monkeypatch.setattr(ch, "smtp_send", lambda m, box: sent.append(m))
     ch.process(make_email("ДМС", "", [], msg_id="<o@x>"))
     c = _client(service, ch)
     auth = ("admin", "secret")

@@ -87,9 +87,9 @@ def test_email_claim_notice_goes_to_outbox(service):
 
 def test_accepting_moves_to_part_two_and_reads_documents(service):
     _, claim = submitted_claim(service, "503")
+    c = client(service)                     # the app loads AI settings first, then the fake replaces it
     service.gemini = FakeGemini()
     service.client_notifiers["telegram"] = lambda *a: None
-    c = client(service)
     r = c.post(f"/claims/{claim['id']}/status", data={"status": "accepted", "notify": "1"}, auth=AUTH)
     assert r.status_code == 200 and "Mijozga bot orqali yuborildi" in r.text
     for t in __import__("threading").enumerate():

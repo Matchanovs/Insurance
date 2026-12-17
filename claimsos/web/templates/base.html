@@ -7,6 +7,7 @@
 {% set nav_tools = [
   ("/outbox", "outbox", "mail", "Outbox (email)", nav.outbox, ""),
   ("/checklists", "checklists", "list", "Hujjatlar ro'yxati", 0, ""),
+  ("/settings", "settings", "gear", "Sozlamalar", 0, ""),
 ] %}
 <!doctype html>
 <html lang="uz" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -113,6 +114,23 @@ details>summary::before{content:"â–¸ "}details[open]>summary::before{content:"â–
  .hide-sm{display:none}.kpi .kv{font-size:22px}.kpi{padding:13px}.kpi .ki{display:none}.tsearch{margin-left:0;width:100%}.tsearch input{flex:1}
  #themeBtn{margin-left:auto}
 }
+.xf{display:inline-block;position:relative;vertical-align:middle;margin-left:4px}
+.xf>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;color:var(--muted);border:1px solid transparent}
+.xf>summary::-webkit-details-marker{display:none}
+.xf>summary:hover{color:var(--ink);border-color:var(--line-2);background:var(--surface-2)}
+.xf.active>summary{color:var(--primary-ink);background:var(--primary)}
+.xf-pop{position:fixed;z-index:60;width:260px;max-width:calc(100vw - 24px);background:var(--surface);border:1px solid var(--line-2);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.28);padding:10px;text-transform:none;letter-spacing:0;font-size:13.5px;font-weight:400;color:var(--ink)}
+.xf-h{font-weight:650;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding:2px 6px 8px}
+.xf-find{width:100%;margin-bottom:6px}
+.xf-list{max-height:260px;overflow:auto;border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
+.xf-row{display:flex;align-items:center;gap:9px;padding:6px;border-radius:7px;cursor:pointer}
+.xf-row:hover{background:var(--surface-2)}.xf-row .n{margin-left:auto;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.xf-row input{accent-color:var(--gold);width:15px;height:15px}
+.xf-btns{display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--line);margin-top:8px;padding-top:10px}
+.fchips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.fchip{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-radius:99px;background:var(--gold-bg);color:var(--ink);font-size:12.5px;text-decoration:none}
+.fchip b{font-weight:600;color:var(--ink-2)}.fchip .ic{opacity:.7}.fchip:hover .ic{opacity:1}
+.rcount{color:var(--muted);font-size:13px}
 {% block style %}{% endblock %}
 </style></head><body>
 <div class="app">
@@ -129,7 +147,7 @@ details>summary::before{content:"â–¸ "}details[open]>summary::before{content:"â–
 <div class="side-foot">
 <span><span class="dot {{ 'on' if telegram_on }}"></span>Telegram bot {{ "yoniq" if telegram_on else "o'chiq" }}</span>
 <span><span class="dot {{ 'on' if email_on }}"></span>Email {{ "yoniq" if email_on else "o'chiq" }}</span>
-<span><span class="dot {{ 'on' if gemini_on }}"></span>Gemini (AI) {{ "yoniq" if gemini_on else "o'chiq" }}</span>
+<span><span class="dot {{ 'on' if gemini_on }}"></span>AI {{ ("yoniq Â· " ~ ai_name) if gemini_on else "o'chiq" }}</span>
 <span class="muted" style="margin-top:4px">Ko'rib chiqish muddati: {{ review_days }} kun</span>
 </div>
 </aside>
@@ -144,6 +162,7 @@ details>summary::before{content:"â–¸ "}details[open]>summary::before{content:"â–
 </header>
 <main class="content">
 {% if not auto_reply and page in ("index", "outbox") and nav.outbox %}<div class="notice">{{ icon("mail") }}<span>Email javoblari avtomatik yuborilmaydi: ular <a href="/outbox">Outbox</a>da Â«SendÂ» bosilguncha turadi.</span></div>{% endif %}
+{% if err %}<div class="toast bad">{{ icon("alert") }}<span>{{ err }}</span></div>{% endif %}
 {% if flash %}<div class="toast {{ 'bad' if flash.startswith('Mijozga yuborilmadi') }}">{{ icon("check" if not flash.startswith('Mijozga yuborilmadi') else "alert") }}<span>{{ flash }}</span></div>{% endif %}
 {% block body %}{% endblock %}
 </main></div></div>
@@ -153,7 +172,23 @@ details>summary::before{content:"â–¸ "}details[open]>summary::before{content:"â–
   b.addEventListener("click",function(){var r=document.documentElement,t=r.dataset.theme==="light"?"dark":"light";r.dataset.theme=t;try{localStorage.setItem("theme",t)}catch(e){}});
   document.querySelectorAll("tr[data-href]").forEach(function(tr){tr.addEventListener("click",function(e){if(e.target.closest("a,button,input,select,form"))return;
     if(e.metaKey||e.ctrlKey){window.open(tr.dataset.href);}else{location.href=tr.dataset.href;}});});
-  var t=document.querySelector(".toast");if(t&&history.replaceState){var u=new URL(location.href);if(u.searchParams.has("msg")){u.searchParams.delete("msg");history.replaceState(null,"",u);}}
+  // Excel-style column filters
+  function place(d){var p=d.querySelector(".xf-pop"),r=d.querySelector("summary").getBoundingClientRect(),w=p.offsetWidth||260;
+    p.style.top=Math.min(r.bottom+6,window.innerHeight-60)+"px";p.style.left=Math.max(12,Math.min(r.left,window.innerWidth-w-12))+"px";}
+  document.querySelectorAll("details.xf").forEach(function(d){
+    var boxes=d.querySelectorAll(".xf-list input[type=checkbox]"),all=d.querySelector("[data-all]"),ok=d.querySelector("button[type=submit]");
+    function sync(){var n=0;boxes.forEach(function(b){if(b.checked)n++});all.checked=n===boxes.length;all.indeterminate=n>0&&n<boxes.length;ok.disabled=n===0;}
+    all.addEventListener("change",function(){boxes.forEach(function(b){if(b.closest(".xf-row").style.display!=="none")b.checked=all.checked});sync();});
+    boxes.forEach(function(b){b.addEventListener("change",sync)});
+    var find=d.querySelector(".xf-find");if(find)find.addEventListener("input",function(){var v=find.value.toLowerCase();
+      boxes.forEach(function(b){var row=b.closest(".xf-row");row.style.display=row.textContent.toLowerCase().indexOf(v)>=0?"":"none"})});
+    d.addEventListener("toggle",function(){if(d.open){document.querySelectorAll("details.xf[open]").forEach(function(o){if(o!==d)o.open=false});place(d);sync();}});
+  });
+  document.addEventListener("click",function(e){document.querySelectorAll("details.xf[open]").forEach(function(d){if(!d.contains(e.target))d.open=false})});
+  document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.xf[open]").forEach(function(d){d.open=false})});
+  window.addEventListener("resize",function(){document.querySelectorAll("details.xf[open]").forEach(place)});
+  document.querySelectorAll(".scroll-x").forEach(function(x){x.addEventListener("scroll",function(){document.querySelectorAll("details.xf[open]").forEach(place)})});
+  var t=document.querySelector(".toast");if(t&&history.replaceState){var u=new URL(location.href);if(u.searchParams.has("msg")||u.searchParams.has("err")){u.searchParams.delete("msg");u.searchParams.delete("err");history.replaceState(null,"",u);}}
 })();
 </script>
 {% block script %}{% endblock %}
