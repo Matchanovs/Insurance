@@ -161,3 +161,51 @@ def test_chat_with_a_bot_customer(service):
     # the passport and PINFL typed while registering are not in the chat
     assert "AA 1234567" not in page and "32503900000000" not in page
     assert c.get("/chat/999", auth=AUTH).status_code == 404
+
+
+def test_panel_shows_a_bot_claim_only_after_submit(service):
+    flow = TelegramFlow(service)
+    register(flow, "700")
+    open_claim(flow, "700")
+    flow.files("700", None, basics())
+    claim = service.store.latest_claim_for("telegram", "700")
+    c = client(service)
+    assert claim["ref"] not in c.get("/", auth=AUTH).text
+    assert claim["ref"] not in c.get("/?status=complete", auth=AUTH).text
+    flow.submit("700", claim["id"])
+    assert claim["ref"] in c.get("/", auth=AUTH).text
+    assert service.store.claim(claim["id"])["submitted_at"]
+
+
+def test_client_can_cancel_only_an_unsent_claim(service):
+    flow = TelegramFlow(service)
+    register(flow, "701")
+    open_claim(flow, "701")
+    flow.files("701", None, basics())
+    claim = service.store.latest_claim_for("telegram", "701")
+    paths = [f["path"] for f in service.store.files(claim["id"])]
+    outs = flow.review("701")
+    assert f"cx:{claim['id']}" in buttons(outs)
+    outs = flow.callback("701", None, f"cx:{claim['id']}")
+    assert "bekor qilasizmi" in text(outs) and f"cxy:{claim['id']}" in buttons(outs)
+    outs = flow.callback("701", None, f"cxy:{claim['id']}")
+    assert "Ariza bekor qilindi" in text(outs)
+    assert service.store.claim(claim["id"])["status"] == "cancelled"
+    assert service.store.files(claim["id"]) == [] and not any(__import__("os").path.exists(p) for p in paths)
+    assert claim["ref"] not in client(service).get("/", auth=AUTH).text
+    # a new claim starts fresh; files no longer go to the cancelled one
+    open_claim(flow, "701", "POL-99999999")
+    assert service.store.latest_claim_for("telegram", "701")["id"] != claim["id"]
+
+    # once submitted (or sent back by staff) it cannot be cancelled
+    _, sent = submitted_claim(service, "702")
+    flow2 = TelegramFlow(service)
+    assert "bekor qilib bo'lmaydi" in text(flow2.callback("702", None, f"cxy:{sent['id']}"))
+    assert service.store.claim(sent["id"])["status"] == "in_review"
+    service.client_notifiers["telegram"] = lambda *a: None
+    service.set_status(sent["id"], "needs_docs", "Chek kerak")
+    assert f"cx:{sent['id']}" not in buttons(flow2.review("702"))
+    # someone else's claim cannot be cancelled
+    other = service.store.latest_claim_for("telegram", "701")
+    flow2.callback("702", None, f"cxy:{other['id']}")
+    assert service.store.claim(other["id"])["status"] != "cancelled"

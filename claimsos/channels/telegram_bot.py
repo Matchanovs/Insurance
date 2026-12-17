@@ -275,7 +275,7 @@ def build_application(service: ClaimsService) -> Application:
     if staff_chat:
         def notify_complete(claim):
             loop = loop_holder.get("loop")
-            if not loop:
+            if not loop or claim["channel"] == "telegram":   # Telegram claims reach staff on submit
                 return
             text = f"✅ {claim['ref']}: all documents received ({claim['channel']}, {claim['contact_name'] or claim['contact']})."
             asyncio.run_coroutine_threadsafe(app.bot.send_message(staff_chat, text), loop)

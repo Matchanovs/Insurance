@@ -16,6 +16,8 @@ ALL = PART1 + PART2
 
 # Statuses in which the claimant can still add files and (re)submit.
 FILLABLE = ("collecting", "complete", "needs_docs")
+# Never submitted: the claimant may still cancel, and staff do not see it yet.
+UNSENT = ("collecting", "complete")
 
 LABELS = {
     "collecting": "Hujjat kutilmoqda",
@@ -24,6 +26,7 @@ LABELS = {
     "needs_docs": "Kamchilik bor, mijozdan kutilmoqda",
     "rejected": "Rad etildi",
     "closed": "Yopilgan",
+    "cancelled": "Mijoz bekor qilgan",
     "accepted": "Qabul qilindi",
     "approved": "To'lovga tasdiqlandi",
     "partial": "Qisman to'lanadi",
@@ -42,6 +45,7 @@ CLIENT_LABELS = {
                    "en": "Additional documents needed"},
     "rejected": {"uz": "Rad etildi", "ru": "Отклонено", "en": "Declined"},
     "closed": {"uz": "Yakunlangan", "ru": "Завершено", "en": "Closed"},
+    "cancelled": {"uz": "Bekor qilingan", "ru": "Отменено", "en": "Cancelled"},
     "accepted": {"uz": "Hujjatlar qabul qilindi, ko'rib chiqilmoqda", "ru": "Документы приняты, на рассмотрении",
                  "en": "Documents accepted, under review"},
     "approved": {"uz": "To'lovga tasdiqlandi", "ru": "Одобрено к выплате", "en": "Approved for payment"},

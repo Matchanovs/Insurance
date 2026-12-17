@@ -25,6 +25,7 @@ from .. import statuses as st
 from ..products import for_channel
 from ..replies import problem_text
 from ..service import ClaimsService
+from ..store import now as now_iso
 
 BLOCKING = {"empty", "unreadable", "password_protected", "unsupported_type", "too_large"}
 LANGS = ["uz", "ru", "en"]
@@ -126,6 +127,18 @@ UI = {
     "continue": {"uz": "Sizda yakunlanmagan murojaat bor: <b>{ref}</b>.\nUni davom ettirishni yoki yangi murojaat ochishni tanlang.",
                  "ru": "У вас есть незавершённое обращение <b>{ref}</b>.\nВыберите: продолжить его или открыть новое.",
                  "en": "You have an unfinished claim, <b>{ref}</b>.\nPlease choose whether to continue it or open a new one."},
+    "btn_cancel": {"uz": "Arizani bekor qilish", "ru": "Отменить заявление", "en": "Cancel the claim"},
+    "btn_cancel_yes": {"uz": "Ha, bekor qilish", "ru": "Да, отменить", "en": "Yes, cancel it"},
+    "btn_cancel_no": {"uz": "Yo'q, davom ettirish", "ru": "Нет, продолжить", "en": "No, continue"},
+    "cancel_ask": {"uz": "Arizani bekor qilasizmi? (polis <b>{policy}</b>)\n\nYuklangan hujjatlar o'chiriladi va ariza bizga yuborilmaydi.",
+                   "ru": "Отменить заявление? (полис <b>{policy}</b>)\n\nЗагруженные документы будут удалены, заявление не будет отправлено.",
+                   "en": "Cancel this claim? (policy <b>{policy}</b>)\n\nThe uploaded documents will be deleted and the claim will not be sent to us."},
+    "cancelled": {"uz": "Ariza bekor qilindi. Kerak bo'lsa, istalgan vaqtda yangi ariza ochishingiz mumkin.",
+                  "ru": "Заявление отменено. При необходимости вы можете открыть новое в любое время.",
+                  "en": "The claim has been cancelled. You can open a new one at any time."},
+    "cannot_cancel": {"uz": "Bu ariza allaqachon yuborilgan, uni bekor qilib bo'lmaydi.",
+                      "ru": "Это заявление уже отправлено, его нельзя отменить.",
+                      "en": "This claim has already been submitted, so it cannot be cancelled."},
     "btn_continue": {"uz": "Davom ettirish", "ru": "Продолжить", "en": "Continue"},
     "btn_new": {"uz": "Yangi murojaat", "ru": "Новое обращение", "en": "New claim"},
     "btn_check": {"uz": "Hujjatlar holati", "ru": "Статус документов", "en": "Document status"},
@@ -614,7 +627,8 @@ class TelegramFlow:
         claim = self._current_claim(chat_id)
         if claim is not None and claim["policy_no"]:
             return [Out(self.ui("continue", lang, policy=claim["policy_no"]),
-                        [[(UI["btn_continue"][lang], f"cont:{claim['id']}")], [(UI["btn_new"][lang], "new")]])]
+                        [[(UI["btn_continue"][lang], f"cont:{claim['id']}")], [(UI["btn_new"][lang], "new")]]
+                        + self._cancel_row(claim, lang))]
         return self.new(chat_id, hint)
 
     def new(self, chat_id: str, hint: str | None = None) -> list[Out]:
@@ -811,10 +825,11 @@ class TelegramFlow:
             notes.append(self.ui("review_problems", lang, n=len(result.problem_files)))
         if result.missing:
             notes.append(self.ui("review_need", lang))
-            buttons = [[(UI["btn_add_more"][lang], "add")], [(UI["btn_menu"][lang], "m:menu")]]
+            buttons = [[(UI["btn_add_more"][lang], "add")], [(UI["btn_menu"][lang], "m:menu")]] + self._cancel_row(claim, lang)
         else:
             notes.append(self.ui("review_ok", lang))
-            buttons = [[(UI["btn_submit"][lang], f"sub:{claim['id']}")], [(UI["btn_add_more"][lang], "add")]]
+            buttons = [[(UI["btn_submit"][lang], f"sub:{claim['id']}")], [(UI["btn_add_more"][lang], "add")]] \
+                + self._cancel_row(claim, lang)
         if claim["status"] == "needs_docs" and claim["staff_note"]:
             notes.insert(0, self.ui("staff_note", lang, note=claim["staff_note"]))
         lines += [""] + notes
@@ -838,7 +853,7 @@ class TelegramFlow:
         if result is None or result.missing:
             self.store.tg_set(chat_id, claim["id"])
             return self.review(chat_id, hint)
-        self.store.update_claim(claim["id"], status="in_review")
+        self.store.update_claim(claim["id"], status="in_review", submitted_at=claim["submitted_at"] or now_iso())
         self._set_step(chat_id, None, claim["id"])
         text = self.ui("accepted", lang, ref=claim["ref"])
         self.svc.log_outgoing(claim["id"], "telegram", chat_id, None, _plain(text), "sent")
@@ -848,6 +863,34 @@ class TelegramFlow:
             except Exception:  # pragma: no cover
                 pass
         return [Out(text, self._menu_button(lang))]
+
+    # ---- cancelling a claim that was never submitted -------------------------------
+    def _cancel_row(self, claim, lang: str) -> list:
+        return [[(UI["btn_cancel"][lang], f"cx:{claim['id']}")]] if claim["status"] in st.UNSENT else []
+
+    def ask_cancel(self, chat_id: str, claim_id: int, hint: str | None = None) -> list[Out]:
+        lang = self.lang(chat_id, hint)
+        claim = self.store.claim(claim_id)
+        if not claim or claim["contact"] != chat_id:
+            return self.menu(chat_id, hint)
+        if claim["status"] not in st.UNSENT:
+            return [Out(self.ui("cannot_cancel", lang) + "\n\n" + self._status_text(claim, lang), self._menu_button(lang))]
+        return [Out(self.ui("cancel_ask", lang, policy=claim["policy_no"] or "—"),
+                    [[(UI["btn_cancel_yes"][lang], f"cxy:{claim['id']}")], [(UI["btn_cancel_no"][lang], "rv")]])]
+
+    def cancel(self, chat_id: str, claim_id: int, hint: str | None = None) -> list[Out]:
+        lang = self.lang(chat_id, hint)
+        claim = self.store.claim(claim_id)
+        if not claim or claim["contact"] != chat_id:
+            return self.menu(chat_id, hint)
+        if claim["status"] not in st.UNSENT:
+            return [Out(self.ui("cannot_cancel", lang) + "\n\n" + self._status_text(claim, lang), self._menu_button(lang))]
+        self.store.delete_claim_files(claim["id"])
+        self.store.update_claim(claim["id"], status="cancelled")
+        current, _ = self.store.tg_get(chat_id)
+        if current == claim["id"]:
+            self.store.tg_set(chat_id, None)
+        return [Out(self.ui("cancelled", lang), [[(UI["btn_claim"][lang], "m:claim")], [(UI["btn_menu"][lang], "m:menu")]])]
 
     def _status_text(self, claim, lang: str) -> str:
         return self.ui("status_line", lang, ref=claim["ref"], policy=claim["policy_no"] or "—",
@@ -900,6 +943,10 @@ class TelegramFlow:
                 return self.continue_claim(chat_id, int(rest), hint)
             if kind == "sub":
                 return self.submit(chat_id, int(rest), hint)
+            if kind == "cx":
+                return self.ask_cancel(chat_id, int(rest), hint)
+            if kind == "cxy":
+                return self.cancel(chat_id, int(rest), hint)
             if kind == "t":
                 fid, _, doc = rest.partition(":")
                 return self.tag_file(chat_id, int(fid), doc, hint)

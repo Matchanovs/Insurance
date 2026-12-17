@@ -102,14 +102,15 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
         return rows
 
     def counts(statuses):
-        stats = store.stats()
+        stats = store.stats(submitted_only=True)
         return {x: stats.get(x, 0) for x in statuses}
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request, status: str | None = None, _=Depends(auth)):
         if status not in st.PART1:
             status = None
-        claims = store.list_claims(status) if status else store.list_claims(statuses=st.PART1)
+        claims = store.list_claims(status, submitted_only=True) if status else \
+            store.list_claims(statuses=st.PART1, submitted_only=True)
         return render(request, "index.html", rows=claim_rows(claims), counts=counts(st.PART1), status=status,
                       statuses=st.PART1, outbox=len(store.outbox()))
 
@@ -251,7 +252,8 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
         prof = store.tg_profile(address)
         if not prof:
             raise HTTPException(404)
-        claims = store.q("SELECT * FROM claims WHERE channel='telegram' AND contact=? ORDER BY id DESC", address)
+        claims = store.q("SELECT * FROM claims WHERE channel='telegram' AND contact=? AND submitted_at IS NOT NULL "
+                         "ORDER BY id DESC", address)
         return render(request, "chat.html", chats=store.chats("telegram"), current=address, profile=prof,
                       conversation=store.conversation("telegram", address), claims=claims, flash=msg)
 

@@ -146,6 +146,11 @@ class Store:
             self._conn.execute("ALTER TABLE claims ADD COLUMN policy_no TEXT")
         if "staff_note" not in claim_cols:
             self._conn.execute("ALTER TABLE claims ADD COLUMN staff_note TEXT")
+        if "submitted_at" not in claim_cols:
+            self._conn.execute("ALTER TABLE claims ADD COLUMN submitted_at TEXT")
+            # claims already past the claimant's own "submit" count as submitted
+            self._conn.execute("UPDATE claims SET submitted_at=updated_at "
+                               "WHERE status NOT IN ('collecting', 'complete', 'cancelled')")
         tg_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(tg_state)")}
         if "lang" not in tg_cols:
             self._conn.execute("ALTER TABLE tg_state ADD COLUMN lang TEXT")
@@ -203,14 +208,38 @@ class Store:
             channel, contact,
         )
 
-    def list_claims(self, status: str | None = None, limit: int = 200, statuses=None) -> list[sqlite3.Row]:
+    # A Telegram claim reaches the staff only once the claimant presses "submit";
+    # an email claim is there from its first message.
+    VISIBLE = "(channel != 'telegram' OR submitted_at IS NOT NULL)"
+
+    def list_claims(self, status: str | None = None, limit: int = 200, statuses=None,
+                    submitted_only: bool = False) -> list[sqlite3.Row]:
+        where, args = [], []
         if status:
-            return self.q("SELECT * FROM claims WHERE status=? ORDER BY updated_at DESC LIMIT ?", status, limit)
-        if statuses is not None:
-            marks = ",".join("?" for _ in statuses) or "''"
-            return self.q(f"SELECT * FROM claims WHERE status IN ({marks}) ORDER BY updated_at DESC LIMIT ?",
-                          *statuses, limit)
-        return self.q("SELECT * FROM claims ORDER BY updated_at DESC LIMIT ?", limit)
+            where.append("status=?")
+            args.append(status)
+        elif statuses is not None:
+            where.append(f"status IN ({','.join('?' for _ in statuses) or chr(39) * 2})")
+            args += list(statuses)
+        if submitted_only:
+            where.append(self.VISIBLE)
+        sql = "SELECT * FROM claims" + (" WHERE " + " AND ".join(where) if where else "")
+        return self.q(sql + " ORDER BY updated_at DESC LIMIT ?", *args, limit)
+
+    def delete_claim_files(self, claim_id: int) -> int:
+        """Remove a claim's uploaded files: the bytes on disk and their rows."""
+        rows = self.files(claim_id)
+        root = self.files_dir.resolve()
+        for f in rows:
+            if f["path"]:
+                p = Path(f["path"]).resolve()
+                if str(p).startswith(str(root)) and p.is_file():
+                    p.unlink()
+        with self.tx() as c:
+            c.execute("DELETE FROM claim_items WHERE claim_id=?", (claim_id,))
+            c.execute("DELETE FROM claim_data WHERE claim_id=?", (claim_id,))
+            c.execute("DELETE FROM files WHERE claim_id=?", (claim_id,))
+        return len(rows)
 
     def update_claim(self, claim_id: int, **fields) -> None:
         if "answers" in fields and not isinstance(fields["answers"], str):
@@ -420,7 +449,7 @@ class Store:
         rows = self.q(
             "SELECT p.chat_id AS address, p.full_name, p.phone, "
             "(SELECT MAX(id) FROM messages m WHERE m.channel=? AND m.address=p.chat_id) AS last_id, "
-            "(SELECT COUNT(*) FROM claims c WHERE c.channel=? AND c.contact=p.chat_id) AS claims "
+            "(SELECT COUNT(*) FROM claims c WHERE c.channel=? AND c.contact=p.chat_id AND c.submitted_at IS NOT NULL) AS claims "
             "FROM tg_profile p", channel, channel)
         out = []
         for r in rows:
@@ -430,6 +459,7 @@ class Store:
         out.sort(key=lambda x: x["last"]["id"] if x["last"] else 0, reverse=True)
         return out
 
-    def stats(self) -> dict:
-        rows = self.q("SELECT status, COUNT(*) n FROM claims GROUP BY status")
+    def stats(self, submitted_only: bool = False) -> dict:
+        where = f" WHERE {self.VISIBLE}" if submitted_only else ""
+        rows = self.q(f"SELECT status, COUNT(*) n FROM claims{where} GROUP BY status")
         return {r["status"]: r["n"] for r in rows}
