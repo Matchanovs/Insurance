@@ -18,6 +18,10 @@ ALL = PART1 + PART2
 FILLABLE = ("collecting", "complete", "needs_docs")
 # Never submitted: the claimant may still cancel, and staff do not see it yet.
 UNSENT = ("collecting", "complete")
+# Part 2 statuses that close the review (the review deadline no longer runs).
+DECIDED = ("approved", "partial", "pay_denied", "paid")
+# Part 1 statuses that wait on staff.
+TO_REVIEW = ("in_review", "complete")
 
 LABELS = {
     "collecting": "Hujjat kutilmoqda",

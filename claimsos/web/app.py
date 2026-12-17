@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import json
 import secrets
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from .. import statuses as st
@@ -18,7 +20,12 @@ from ..service import FIELD_ORDER, ClaimsService
 from . import excel
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-TEMPLATES.env.globals.update(status_label=st.label)
+TONES = {"collecting": "warn", "complete": "info", "in_review": "info", "needs_docs": "warn", "rejected": "bad",
+         "closed": "mute", "cancelled": "mute", "accepted": "gold", "approved": "ok", "partial": "warn",
+         "pay_denied": "bad", "paid": "ok"}
+TEMPLATES.env.globals.update(status_label=st.label, tone=lambda x: TONES.get(x, "mute"))
+STATIC_DIR = Path(__file__).parent / "static"
+MONTHS = ["yan", "fev", "mar", "apr", "may", "iyun", "iyul", "avg", "sen", "okt", "noy", "dek"]
 STATUSES = st.ALL
 FIELD_LABELS = {
     "patient_name": "F.I.Sh.", "policy_no": "Polis raqami", "clinic": "Klinika", "diagnosis": "Tashxis",
@@ -64,6 +71,77 @@ def _num(v):
         raise HTTPException(400, f"Raqam emas: {v}")
 
 
+def _parse(ts) -> datetime | None:
+    if not ts:
+        return None
+    try:
+        return datetime.strptime(str(ts)[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+def make_time_helpers(offset_hours: int):
+    tz = timezone(timedelta(hours=offset_hours))
+
+    def local(ts):
+        d = _parse(ts)
+        return d.astimezone(tz) if d else None
+
+    def dt(ts, with_year: bool = False) -> str:
+        d = local(ts)
+        if not d:
+            return ""
+        today = datetime.now(tz).date()
+        if d.date() == today:
+            day = "bugun"
+        elif d.date() == today - timedelta(days=1):
+            day = "kecha"
+        else:
+            day = f"{d.day} {MONTHS[d.month - 1]}" + (f" {d.year}" if with_year or d.year != today.year else "")
+        return f"{day}, {d:%H:%M}"
+
+    def ago(ts) -> str:
+        d = _parse(ts)
+        if not d:
+            return ""
+        sec = int((datetime.now(timezone.utc) - d).total_seconds())
+        if sec < 60:
+            return "hozirgina"
+        if sec < 3600:
+            return f"{sec // 60} daqiqa oldin"
+        if sec < 86400:
+            return f"{sec // 3600} soat oldin"
+        return f"{sec // 86400} kun oldin"
+
+    def is_today(ts) -> bool:
+        d = local(ts)
+        return bool(d and d.date() == datetime.now(tz).date())
+
+    return local, dt, ago, is_today
+
+
+def review_deadline(claim, days: int, local) -> dict | None:
+    """Where an accepted claim stands against its review deadline."""
+    if claim["status"] not in st.PART2 or not claim["accepted_at"]:
+        return None
+    start = _parse(claim["accepted_at"])
+    due = start + timedelta(days=days)
+    d_local = due.astimezone(local(claim["accepted_at"]).tzinfo)
+    due_text = f"{d_local.day} {MONTHS[d_local.month - 1]}"
+    if claim["status"] in st.DECIDED:
+        took = (_parse(claim["decided_at"]) or _parse(claim["updated_at"])) - start
+        late = took > timedelta(days=days)
+        return {"state": "done", "late": late, "due": due_text,
+                "text": f"{max(took.days, 0)} kunda ko'rib chiqildi" + (" (kechikib)" if late else "")}
+    left = due - datetime.now(timezone.utc)
+    if left.total_seconds() < 0:
+        n = max(1, int(-left.total_seconds() // 86400))
+        return {"state": "overdue", "due": due_text, "days": n, "text": f"{n} kun kechikdi"}
+    n = max(1, -int(-left.total_seconds() // 86400))   # whole days left, rounded up
+    state = "soon" if n <= 2 else "ok"
+    return {"state": state, "due": due_text, "days": n, "text": f"{n} kun qoldi"}
+
+
 def _flash(result: str) -> str:
     if result.startswith("failed"):
         return "Mijozga yuborilmadi: " + result.split(":", 1)[-1].strip()
@@ -91,9 +169,32 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
                 raise HTTPException(403, "Cross-site request refused")
         return True
 
+    local, dt, ago, is_today = make_time_helpers(s.tz_offset_hours)
+    TEMPLATES.env.filters.update(dt=dt, ago=ago)
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+    def deadline(c):
+        return review_deadline(c, s.review_days, local)
+
+    def waiting_chats(chats=None) -> int:
+        chats = store.chats("telegram") if chats is None else chats
+        return sum(1 for ch in chats if ch["last"] and ch["last"]["direction"] == "in"
+                   and ch["last"]["subject"] == "chat")
+
+    def nav_counts() -> dict:
+        stats = store.stats(submitted_only=True)
+        open2 = store.list_claims("accepted", limit=5000)
+        return {"review": sum(stats.get(x, 0) for x in st.TO_REVIEW),
+                "accepted": len(open2),
+                "overdue": sum(1 for c in open2 if (deadline(c) or {}).get("state") == "overdue"),
+                "chat": waiting_chats(), "outbox": len(store.outbox())}
+
     def render(request: Request, name: str, **ctx):
         ctx.update(company=s.company_name, auto_reply=s.email_auto_reply,
-                   email_on=s.email_enabled, telegram_on=s.telegram_enabled)
+                   email_on=s.email_enabled, telegram_on=s.telegram_enabled,
+                   gemini_on=service.gemini is not None, nav=nav_counts(),
+                   review_days=s.review_days, deadline=deadline)
+        ctx.setdefault("page", name.split(".")[0])
         return TEMPLATES.TemplateResponse(request, name, ctx)
 
     @app.get("/health", response_class=PlainTextResponse)
@@ -107,7 +208,10 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
             res = service.check(c["id"]) if p and c["status"] in st.FILLABLE + ("in_review",) else None
             row = {"c": store.claim(c["id"]), "product": p.name("uz") if p else "—",
                    "missing": len(res.missing) + len(res.maybe_missing) if res else None,
-                   "files": len(store.files(c["id"]))}
+                   "files": len(store.files(c["id"])), "deadline": deadline(c)}
+            if res:
+                got = len(res.received)
+                row["docs"] = (got, got + len(res.missing) + len(res.maybe_missing))
             if with_data:
                 d = store.claim_data(c["id"])
                 row["data"] = d
@@ -123,26 +227,76 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
             rows.append(row)
         return rows
 
+    def claim_steps(c) -> list[dict]:
+        """The status bar on the claim page: done / current / todo, with a side branch when needed."""
+        status = c["status"]
+        order = ["submitted", "review", "accepted", "decision", "paid"]
+        names = {"submitted": "Yuborildi", "review": "Tekshiruv", "accepted": "Qabul qilindi",
+                 "decision": "Qaror", "paid": "To'landi"}
+        at = {"collecting": 0, "complete": 0, "in_review": 1, "needs_docs": 1, "rejected": 1, "closed": 1,
+              "accepted": 2, "approved": 3, "partial": 3, "pay_denied": 3, "paid": 4}.get(status, 0)
+        sub = {"submitted": c["submitted_at"] or c["created_at"], "accepted": c["accepted_at"],
+               "decision": c["decided_at"]}
+        steps = []
+        for i, key in enumerate(order):
+            state = "done" if i < at else ("current" if i == at else "todo")
+            label = names[key]
+            if i == at and status in ("needs_docs", "rejected", "closed", "approved", "partial", "pay_denied"):
+                label = st.label(status)
+            if i == at and status == "paid":
+                state = "done"
+            tone = "bad" if i == at and status in ("rejected", "pay_denied") else \
+                "warn" if i == at and status == "needs_docs" else ""
+            steps.append({"label": label, "state": state, "tone": tone, "when": dt(sub.get(key)) if sub.get(key) else ""})
+        return steps
+
     def counts(statuses):
         stats = store.stats(submitted_only=True)
         return {x: stats.get(x, 0) for x in statuses}
 
     @app.get("/", response_class=HTMLResponse)
-    def index(request: Request, status: str | None = None, _=Depends(auth)):
+    def index(request: Request, status: str | None = None, q: str = "", _=Depends(auth)):
         if status not in st.PART1:
             status = None
-        claims = store.list_claims(status, submitted_only=True) if status else \
-            store.list_claims(statuses=st.PART1, submitted_only=True)
+        claims = store.list_claims(status, submitted_only=True, search=q) if status else \
+            store.list_claims(statuses=st.PART1, submitted_only=True, search=q)
+        visible = store.list_claims(statuses=st.ALL, submitted_only=True, limit=5000)
+        kpi = {"review": sum(1 for c in visible if c["status"] in st.TO_REVIEW),
+               "needs_docs": sum(1 for c in visible if c["status"] == "needs_docs"),
+               "today": sum(1 for c in visible if is_today(c["submitted_at"] or c["created_at"])),
+               "accepted_today": sum(1 for c in visible if is_today(c["accepted_at"]))}
         return render(request, "index.html", rows=claim_rows(claims), counts=counts(st.PART1), status=status,
-                      statuses=st.PART1, outbox=len(store.outbox()))
+                      statuses=st.PART1, q=q, kpi=kpi, total=sum(counts(st.PART1).values()))
+
+    @app.get("/search", response_class=HTMLResponse)
+    def search(request: Request, q: str = "", _=Depends(auth)):
+        q = q.strip()
+        if not q:
+            return RedirectResponse("/", 303)
+        claims = store.list_claims(statuses=st.ALL, submitted_only=True, search=q, limit=100)
+        if len(claims) == 1:
+            return RedirectResponse(f"/claims/{claims[0]['id']}", 303)
+        return render(request, "search.html", rows=claim_rows(claims), q=q, page="search")
 
     @app.get("/accepted", response_class=HTMLResponse)
-    def accepted(request: Request, status: str | None = None, _=Depends(auth)):
+    def accepted(request: Request, status: str | None = None, q: str = "", due: str = "", _=Depends(auth)):
         if status not in st.PART2:
             status = None
-        claims = store.list_claims(status) if status else store.list_claims(statuses=st.PART2)
-        return render(request, "accepted.html", rows=claim_rows(claims, with_data=True), counts=counts(st.PART2),
-                      status=status, statuses=st.PART2)
+        claims = store.list_claims(status, search=q) if status else store.list_claims(statuses=st.PART2, search=q)
+        rows = claim_rows(claims, with_data=True)
+        if due in ("overdue", "soon"):
+            rows = [r for r in rows if (r["deadline"] or {}).get("state") == due]
+        else:
+            due = ""
+        open2 = [c for c in store.list_claims("accepted", limit=5000)]
+        states = [(deadline(c) or {}).get("state") for c in open2]
+        paid = 0.0
+        for c in store.list_claims("paid", limit=5000):
+            paid += sum(i["amount"] or 0 for i in store.items(c["id"]))
+        kpi = {"open": len(open2), "soon": states.count("soon"), "overdue": states.count("overdue"),
+               "paid": _money(paid)}
+        return render(request, "accepted.html", rows=rows, counts=counts(st.PART2),
+                      status=status, statuses=st.PART2, q=q, due=due, kpi=kpi)
 
     @app.get("/accepted/export.xlsx")
     def export_all(status: str | None = None, _=Depends(auth)):
@@ -177,13 +331,13 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
         part = st.part_of(c["status"])
         items = store.items(claim_id)
         file_names = {f["id"]: f["filename"] for f in store.files(claim_id)}
-        return render(request, "claim.html", c=c, product=p, products=service.products,
+        return render(request, "claim.html", page="claim", c=c, product=p, products=service.products,
                       result=result, files=files, messages=store.messages(claim_id),
                       answers=store.answers(c), reply_preview=reply_preview, part=part,
                       part1=st.PART1, part2=st.PART2, profile=profile, flash=msg,
                       data=store.claim_data(claim_id), field_order=FIELD_ORDER, field_labels=FIELD_LABELS,
                       items=items, items_total=sum(i["amount"] or 0 for i in items), file_names=file_names,
-                      gemini_on=service.gemini is not None)
+                      steps=claim_steps(c), dl=deadline(c))
 
     @app.post("/claims/{claim_id}/product")
     def set_product(claim_id: int, product_id: str = Form(...), _=Depends(auth)):
@@ -267,7 +421,7 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
     # ---- chat with Telegram customers ---------------------------------------------------
     @app.get("/chat", response_class=HTMLResponse)
     def chat_list(request: Request, _=Depends(auth)):
-        return render(request, "chat.html", chats=store.chats("telegram"), current=None)
+        return render(request, "chat.html", chats=store.chats("telegram"), current=None, page="chat")
 
     @app.get("/chat/{address}", response_class=HTMLResponse)
     def chat_page(request: Request, address: str, msg: str | None = None, _=Depends(auth)):

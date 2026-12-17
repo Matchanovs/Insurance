@@ -1,0 +1,17 @@
+{% from "ui.html" import icon, pill %}
+<div class="scroll-x"><table class="tbl">
+<thead><tr><th>Ariza</th><th>Mijoz</th><th class="hide-sm">Polis</th><th class="hide-sm">Kanal</th><th>Hujjatlar</th><th>Holati</th><th class="hide-sm">Kelgan</th></tr></thead>
+<tbody>
+{% for r in rows %}<tr data-href="/claims/{{ r.c.id }}">
+<td><a class="ref" href="/claims/{{ r.c.id }}">{{ r.c.ref }}</a><span class="sub">{{ r.product }}</span></td>
+<td>{{ r.c.contact_name or "—" }}<span class="sub">{% if r.c.channel == "telegram" %}<a href="/chat/{{ r.c.contact }}" style="text-decoration:none">{{ icon("chat", 13) }} chatni ochish</a>{% else %}{{ r.c.contact }}{% endif %}</span></td>
+<td class="hide-sm num">{{ r.c.policy_no or "—" }}</td>
+<td class="hide-sm"><span class="chip">{{ icon("telegram" if r.c.channel == "telegram" else "mail", 13) }}{{ "Telegram" if r.c.channel == "telegram" else "Email" }}</span></td>
+<td>{% if r.docs %}{% set pct = (100 * r.docs[0] / r.docs[1]) if r.docs[1] else 100 %}
+<div class="prog"><div class="bar"><span class="{{ '' if r.missing == 0 else 'w' }}" style="width:{{ pct|round|int }}%"></span></div><span class="num {{ 'ok' if r.missing == 0 else 'muted' }}">{{ r.docs[0] }}/{{ r.docs[1] }}</span></div>
+{% else %}<span class="muted">{{ r.files }} fayl</span>{% endif %}</td>
+<td>{{ pill(r.c.status) }}</td>
+<td class="hide-sm"><span title="{{ (r.c.submitted_at or r.c.created_at)|dt }}">{{ (r.c.submitted_at or r.c.created_at)|ago }}</span><span class="sub">yangilangan {{ r.c.updated_at|ago }}</span></td>
+</tr>
+{% else %}<tr><td colspan="7"><div class="empty">{{ icon("inbox", 28) }}<br>{{ empty_text or "Hozircha arizalar yo'q." }}</div></td></tr>{% endfor %}
+</tbody></table></div>

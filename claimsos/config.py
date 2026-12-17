@@ -65,6 +65,10 @@ class Settings:
     telegram_product: str = "apex_claim"   # the checklist the bot uses
     telegram_ref_prefix: str = "APX"       # claim numbers look like APX-20261216-1234
 
+    # Dashboard
+    review_days: int = 10                  # an accepted claim should be decided within this many days
+    tz_offset_hours: int = 5               # times on the dashboard (Uzbekistan, UTC+5, no DST)
+
     extra: dict = field(default_factory=dict)
 
     @property
@@ -123,6 +127,8 @@ def load_settings() -> Settings:
         telegram_staff_chat_id=e("TELEGRAM_STAFF_CHAT_ID", ""),
         telegram_product=e("TELEGRAM_PRODUCT", "") or "apex_claim",
         telegram_ref_prefix=(e("TELEGRAM_REF_PREFIX", "") or "APX").strip().upper(),
+        review_days=_int("REVIEW_DAYS", 10),
+        tz_offset_hours=_int("TZ_OFFSET_HOURS", 5),
     )
     if e("TEMPLATES_DIR"):
         s.extra["templates_dir"] = e("TEMPLATES_DIR")

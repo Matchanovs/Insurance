@@ -1,12 +1,20 @@
-{% extends "base.html" %}{% block body %}
-{% for pid, p in products.items() %}<div class="card"><h3 style="margin-top:0">{{ p.name("uz") }} <span class="muted">({{ pid }}{% if p.channels|length == 1 %}, {{ p.channels[0] }} only{% endif %})</span></h3>
-{% set t = templates[pid] %}{% if t %}<p><b>Application form sent to claimants:</b> {{ t.name }} —
-{% if t.size %}uploaded ({{ (t.size / 1024)|round|int }} KB){% if saved == pid %}, <b>saved just now</b>{% endif %}{% else %}<b>not uploaded yet</b>, so the bot sends no form{% endif %}</p>
-<form method="post" action="/checklists/{{ pid }}/template" enctype="multipart/form-data">
-<input type="file" name="file" accept=".pdf,.docx" required> <button type="submit">{% if t.size %}Replace{% else %}Upload{% endif %} form</button></form>{% endif %}
-<table><tr><th>Document</th><th>Needed</th><th>Keywords used to recognise it</th></tr>
-{% for d in p.documents %}<tr><td>{{ d.name("uz") }}<br><span class="muted">{{ d.name("ru") }}</span></td>
-<td>{% if not d.required %}optional{% elif d.when %}if: {{ p.question(d.when, "uz") }}{% else %}always{% endif %}</td>
-<td class="muted">{{ d.keywords|join(", ") }}</td></tr>{% endfor %}</table>
-<p class="muted">Edit config/products/{{ pid }}.yaml to change this list.</p></div>{% endfor %}
+{% extends "base.html" %}{% from "ui.html" import icon, pill %}
+{% block title %}Hujjatlar ro'yxati{% endblock %}
+{% block crumb %}<span class="crumb">Mahsulotlar bo'yicha kerakli hujjatlar</span>{% endblock %}
+{% block heading %}Hujjatlar ro'yxati{% endblock %}
+{% block body %}
+<div class="stack">
+{% for pid, p in products.items() %}<div class="card"><div class="card-h"><h3>{{ p.name("uz") }}</h3><span class="chip">{{ pid }}</span>
+{% if p.channels|length == 1 %}<span class="chip">faqat {{ p.channels[0] }}</span>{% endif %}</div>
+{% set t = templates[pid] %}{% if t %}<div class="card-b" style="border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+<div style="flex:1;min-width:240px"><b>Mijozga yuboriladigan ariza shabloni:</b> {{ t.name }}<span class="sub">
+{% if t.size %}yuklangan ({{ (t.size / 1024)|round|int }} KB){% if saved == pid %}, <b class="ok">hozirgina saqlandi</b>{% endif %}{% else %}<span class="warn">hali yuklanmagan</span>, shuning uchun bot shablon yubormaydi{% endif %}</span></div>
+<form method="post" action="/checklists/{{ pid }}/template" enctype="multipart/form-data" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+<input type="file" name="file" accept=".pdf,.docx" required> <button class="btn sm" type="submit">{{ "Almashtirish" if t.size else "Yuklash" }}</button></form></div>{% endif %}
+<div class="scroll-x"><table class="tbl"><thead><tr><th>Hujjat</th><th>Kerakmi</th><th class="hide-sm">Tanish uchun kalit so'zlar</th></tr></thead><tbody>
+{% for d in p.documents %}<tr><td>{{ d.name("uz") }}<span class="sub">{{ d.name("ru") }}</span></td>
+<td>{% if not d.required %}<span class="pill t-mute">ixtiyoriy</span>{% elif d.when %}<span class="pill t-warn">agar: {{ p.question(d.when, "uz") }}</span>{% else %}<span class="pill t-info">har doim</span>{% endif %}</td>
+<td class="hide-sm muted" style="font-size:12.5px">{{ d.keywords|join(", ") }}</td></tr>{% endfor %}</tbody></table></div>
+<div class="card-b muted" style="font-size:12.5px;border-top:1px solid var(--line)">Ro'yxatni o'zgartirish uchun config/products/{{ pid }}.yaml faylini tahrirlang.</div></div>{% endfor %}
+</div>
 {% endblock %}

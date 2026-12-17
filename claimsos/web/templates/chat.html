@@ -1,26 +1,95 @@
-{% extends "base.html" %}{% block body %}
-<div class="grid" style="grid-template-columns:300px 1fr">
-<div class="card" style="padding:0"><div style="padding:12px 16px"><b>Bot mijozlari</b></div>
-{% for ch in chats %}<a href="/chat/{{ ch.address }}" style="display:block;padding:10px 16px;border-top:1px solid var(--line);text-decoration:none;color:inherit;{{ 'background:#eef4ff' if ch.address == current }}">
-<b>{{ ch.name or "Ismsiz" }}</b>{% if ch.last and ch.last.direction == "in" and ch.last.subject == "chat" %} <span class="pill s-needs_docs">yangi xabar</span>{% endif %}<br>
-<span class="muted">{{ ch.phone or "" }} · {{ ch.claims }} ta ariza</span>
-{% if ch.last %}<br><span class="muted">{{ (ch.last.body or "")[:60] }}</span>{% endif %}</a>
-{% else %}<p class="muted" style="padding:0 16px 12px">Botda ro'yxatdan o'tgan mijozlar yo'q.</p>{% endfor %}</div>
+{% extends "base.html" %}{% from "ui.html" import icon, pill %}
+{% block title %}Chat{% endblock %}
+{% block crumb %}<span class="crumb">Bot mijozlari bilan yozishma</span>{% endblock %}
+{% block heading %}{{ profile.full_name if current and profile else "Chat" }}{% endblock %}
+{% block style %}
+.chat{display:grid;grid-template-columns:310px minmax(0,1fr) 290px;height:calc(100vh - 140px);min-height:520px;overflow:hidden}
+.clist{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.clist .s{padding:12px;border-bottom:1px solid var(--line)}.clist .s input{width:100%}
+.clist .items{overflow-y:auto;flex:1}
+.citem{display:flex;gap:11px;padding:12px 14px;border-bottom:1px solid var(--line);text-decoration:none}
+.citem:hover{background:var(--surface-2)}.citem.on{background:var(--gold-bg)}
+.av{width:38px;height:38px;border-radius:11px;background:var(--surface-3);color:var(--ink-2);display:flex;align-items:center;justify-content:center;font-weight:700;flex:none;font-size:14px}
+.citem.on .av{background:var(--gold);color:#1b1406}
+.citem .nm{font-weight:600;display:flex;gap:6px;align-items:center}.citem .pv{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+.citem .tm{margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap}
+.conv{display:flex;flex-direction:column;min-height:0}
+.msgs{flex:1;overflow-y:auto;padding:20px 22px;display:flex;flex-direction:column;gap:10px}
+.bub{max-width:72%;padding:9px 13px;border-radius:14px;white-space:pre-wrap;word-break:break-word;font-size:13.5px}
+.bub .h{font-size:11px;color:var(--muted);margin-bottom:3px}
+.b-in{background:var(--b-in);align-self:flex-start;border-bottom-left-radius:4px}
+.b-out{background:var(--b-out);align-self:flex-end;border-bottom-right-radius:4px}
+.b-staff{background:var(--b-staff);align-self:flex-end;border-bottom-right-radius:4px;border:1px solid color-mix(in srgb,var(--gold) 35%,transparent)}
+.compose{border-top:1px solid var(--line);padding:12px 14px;display:flex;gap:10px;align-items:flex-end}
+.compose textarea{min-height:46px;max-height:180px;flex:1}
+.cinfo{border-left:1px solid var(--line);overflow-y:auto;padding:18px}
+.cinfo h4{margin:18px 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.cinfo .cl{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:9px 11px;border:1px solid var(--line);border-radius:10px;text-decoration:none;margin-bottom:8px}
+.cinfo .cl:hover{border-color:var(--gold)}
+@media (max-width:1200px){.chat{grid-template-columns:280px minmax(0,1fr)}.cinfo{display:none}}
+@media (max-width:860px){.chat{grid-template-columns:1fr;height:auto;min-height:0}.chat.has-cur .clist{display:none}.chat:not(.has-cur) .conv{display:none}
+ .msgs{max-height:calc(100vh - 250px);min-height:300px}.bub{max-width:88%}}
+{% endblock %}
+{% block body %}
+<div class="card chat {{ 'has-cur' if current }}">
+<div class="clist">
+<div class="s"><input type="search" id="cfilter" placeholder="Ism yoki telefon bo'yicha qidirish"></div>
+<div class="items" id="citems">
+{% for ch in chats %}{% set waiting = ch.last and ch.last.direction == "in" and ch.last.subject == "chat" %}
+<a class="citem {{ 'on' if ch.address == current }}" href="/chat/{{ ch.address }}" data-q="{{ (ch.name or '')|lower }} {{ ch.phone or '' }}">
+<div class="av">{{ ((ch.name or "?").split()|map("first")|list)[:2]|join|upper }}</div>
+<div style="min-width:0;flex:1"><div class="nm">{{ ch.name or "Ismsiz" }}{% if waiting %} <span class="pill t-gold" style="padding:1px 8px;font-size:11px">yangi xabar</span>{% endif %}<span class="tm">{{ ch.last.created_at|ago if ch.last else "" }}</span></div>
+<div class="pv">{% if ch.last %}{{ "Siz: " if ch.last.direction == "out" and ch.last.subject == "chat" }}{{ (ch.last.body or "")[:70] }}{% else %}{{ ch.phone or "" }}{% endif %}</div></div></a>
+{% else %}<div class="empty">Botda ro'yxatdan o'tgan mijozlar yo'q.</div>{% endfor %}
+</div></div>
 
-<div class="card">{% if not current %}<p class="muted">Chap tomondan mijozni tanlang.</p>{% else %}
-<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><h3 style="margin:0">{{ profile.full_name or "Mijoz" }}</h3>
-<span class="muted">{{ profile.phone or "" }}</span>
-{% for cl in claims[:5] %}<a class="pill s-{{ cl.status }}" href="/claims/{{ cl.id }}">{{ cl.ref }} · {{ status_label(cl.status) }}</a>{% endfor %}</div>
-<div class="chatbox">
+<div class="conv">
+{% if not current %}<div class="empty" style="margin:auto">{{ icon("chat", 30) }}<br>Chap tomondan mijozni tanlang.</div>
+{% else %}
+<div class="card-h"><a class="iconbtn" href="/chat" style="width:32px;height:32px" aria-label="Orqaga">{{ icon("back", 16) }}</a>
+<div><b>{{ profile.full_name or "Mijoz" }}</b><span class="sub">{{ profile.phone or "" }}</span></div>
+<span class="muted" style="margin-left:auto;font-size:12px" id="live">yangilanmoqda</span></div>
+<div class="msgs" id="msgs">
 {% for m in conversation %}
-<div class="bubble {{ 'b-in' if m.direction == 'in' else ('b-staff' if m.subject == 'chat' else 'b-out') }}">
-<div style="font-size:11px;opacity:.75">{% if m.direction == "in" %}Mijoz{% elif m.subject == "chat" %}Xodim{% else %}Bot{% endif %} · {{ m.created_at }}{% if m.ref %} · {{ m.ref }}{% endif %}{% if m.status == "failed" %} · yuborilmadi{% endif %}</div>
-{{ (m.body or "")[:3000] }}{% if m.error %}<div style="font-size:12px">{{ m.error }}</div>{% endif %}</div>
-{% else %}<p class="muted">Hali xabarlar yo'q.</p>{% endfor %}
-<span id="oxiri"></span></div>
-<form method="post" action="/chat/{{ current }}" style="margin-top:12px">
-<textarea name="text" required style="min-height:80px" placeholder="Mijozga xabar yozing. U botda «Apex Life Insurance xodimi» nomidan boradi."></textarea>
-<button>Yuborish</button></form>
-<p class="muted">Mijozning javobi shu yerda ko'rinadi. Yangi xabarlarni ko'rish uchun sahifani yangilang.</p>
-{% endif %}</div></div>
+<div class="bub {{ 'b-in' if m.direction == 'in' else ('b-staff' if m.subject == 'chat' else 'b-out') }}">
+<div class="h">{% if m.direction == "in" %}Mijoz{% elif m.subject == "chat" %}Xodim{% else %}Bot{% endif %} · {{ m.created_at|dt }}{% if m.ref %} · {{ m.ref }}{% endif %}{% if m.status == "failed" %} · <span class="bad">yuborilmadi</span>{% endif %}</div>
+{{ (m.body or "")[:3000] }}{% if m.error %}<div class="bad" style="font-size:12px">{{ m.error }}</div>{% endif %}</div>
+{% else %}<div class="empty">Hali xabarlar yo'q.</div>{% endfor %}
+</div>
+<form class="compose" method="post" action="/chat/{{ current }}" id="compose">
+<textarea name="text" required placeholder="Xabar yozing… (Ctrl+Enter yuboradi). Mijozga «Apex Life Insurance xodimi» nomidan boradi."></textarea>
+<button class="btn">{{ icon("send", 16) }}<span class="hide-sm">Yuborish</span></button></form>
+{% endif %}
+</div>
+
+{% if current %}<div class="cinfo">
+<div style="text-align:center"><div class="av" style="width:56px;height:56px;margin:4px auto 10px;font-size:19px;background:var(--gold-bg);color:var(--gold)">{{ ((profile.full_name or "?").split()|map("first")|list)[:2]|join|upper }}</div>
+<b>{{ profile.full_name or "Mijoz" }}</b><span class="sub">{{ profile.phone or "" }}</span></div>
+<h4>Arizalari</h4>
+{% for cl in claims %}<a class="cl" href="/claims/{{ cl.id }}"><span><b class="num">{{ cl.ref }}</b><span class="sub">{{ (cl.submitted_at or cl.created_at)|dt }}</span></span>{{ pill(cl.status) }}</a>
+{% else %}<p class="muted" style="font-size:13px">Yuborilgan ariza yo'q.</p>{% endfor %}
+</div>{% endif %}
+</div>
+<script>
+(function(){
+  var f=document.getElementById("cfilter");
+  if(f)f.addEventListener("input",function(){var v=f.value.toLowerCase().trim();document.querySelectorAll(".citem").forEach(function(a){a.style.display=!v||a.dataset.q.indexOf(v)>=0?"":"none"})});
+  var box=document.getElementById("msgs");if(!box)return;
+  box.scrollTop=box.scrollHeight;
+  var form=document.getElementById("compose"),ta=form.querySelector("textarea");
+  ta.addEventListener("keydown",function(e){if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(ta.value.trim())form.submit();}});
+  ta.focus();
+  var live=document.getElementById("live");
+  setInterval(function(){
+    if(document.hidden)return;
+    fetch(location.pathname,{credentials:"same-origin"}).then(function(r){return r.ok?r.text():null}).then(function(html){
+      if(!html)return;var d=new DOMParser().parseFromString(html,"text/html");
+      var nb=d.getElementById("msgs"),ni=d.getElementById("citems");
+      if(nb&&nb.innerHTML!==box.innerHTML){var atEnd=box.scrollHeight-box.scrollTop-box.clientHeight<60;box.innerHTML=nb.innerHTML;if(atEnd)box.scrollTop=box.scrollHeight;}
+      var ci=document.getElementById("citems");if(ni&&ci&&ni.innerHTML!==ci.innerHTML&&!(f&&f.value))ci.innerHTML=ni.innerHTML;
+      var t=new Date();live.textContent="yangilandi "+t.toLocaleTimeString("uz",{hour:"2-digit",minute:"2-digit"});
+    }).catch(function(){});
+  },8000);
+})();
+</script>
 {% endblock %}

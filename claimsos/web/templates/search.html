@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% from "ui.html" import icon, pill %}
+{% block title %}Qidiruv{% endblock %}
+{% block crumb %}<span class="crumb">Barcha arizalar bo'yicha</span>{% endblock %}
+{% block heading %}Qidiruv: «{{ q }}»{% endblock %}
+{% block body %}
+<div class="card">
+<div class="toolbar"><span class="muted">{{ rows|length }} ta natija</span>
+<form class="tsearch" method="get" action="/search"><input type="search" name="q" value="{{ q }}" placeholder="Raqam, ism, telefon yoki polis"><button class="btn ghost sm">{{ icon("search", 15) }}</button></form></div>
+{% set empty_text = "Hech narsa topilmadi." %}
+{% include "_claims_table.html" %}
+</div>
+{% endblock %}

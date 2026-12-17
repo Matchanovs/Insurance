@@ -151,6 +151,15 @@ class Store:
             # claims already past the claimant's own "submit" count as submitted
             self._conn.execute("UPDATE claims SET submitted_at=updated_at "
                                "WHERE status NOT IN ('collecting', 'complete', 'cancelled')")
+        if "accepted_at" not in claim_cols:
+            self._conn.execute("ALTER TABLE claims ADD COLUMN accepted_at TEXT")
+            # claims already in part 2: count from their last change
+            self._conn.execute("UPDATE claims SET accepted_at=updated_at WHERE status IN "
+                               "('accepted', 'approved', 'partial', 'pay_denied', 'paid')")
+        if "decided_at" not in claim_cols:
+            self._conn.execute("ALTER TABLE claims ADD COLUMN decided_at TEXT")
+            self._conn.execute("UPDATE claims SET decided_at=updated_at WHERE status IN "
+                               "('approved', 'partial', 'pay_denied', 'paid')")
         tg_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(tg_state)")}
         if "lang" not in tg_cols:
             self._conn.execute("ALTER TABLE tg_state ADD COLUMN lang TEXT")
@@ -213,8 +222,13 @@ class Store:
     VISIBLE = "(channel != 'telegram' OR submitted_at IS NOT NULL)"
 
     def list_claims(self, status: str | None = None, limit: int = 200, statuses=None,
-                    submitted_only: bool = False) -> list[sqlite3.Row]:
+                    submitted_only: bool = False, search: str = "") -> list[sqlite3.Row]:
         where, args = [], []
+        search = (search or "").strip()
+        if search:
+            like = "%" + search.replace("\\", "").replace("%", "").replace("_", "") + "%"
+            where.append("(ref LIKE ? OR contact_name LIKE ? OR contact LIKE ? OR policy_no LIKE ?)")
+            args += [like] * 4
         if status:
             where.append("status=?")
             args.append(status)

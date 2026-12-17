@@ -1,19 +1,37 @@
-{% extends "base.html" %}{% block body %}
-<div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-<b>2-qism. Qabul qilinganlar</b>
-<a class="pill" href="/accepted">Hammasi</a>
-{% for x in statuses %}<a class="pill s-{{x}}" href="/accepted?status={{x}}">{{ status_label(x) }} ({{ counts[x] }})</a>{% endfor %}
-<a style="margin-left:auto" href="/accepted/export.xlsx{% if status %}?status={{ status }}{% endif %}"><button class="ghost" type="button">Excel'ga yuklab olish</button></a>
-</div></div>
-<div class="card" style="overflow-x:auto"><table>
-<tr><th>Raqam</th><th>F.I.Sh.</th><th>Polis</th><th>Klinika</th><th>Tashxis</th><th>MKB-10</th><th>Xizmat sanasi</th><th>Summa</th><th>Hujjatlar o'qilishi</th><th>Holati</th></tr>
-{% for r in rows %}{% set f = (r.data.fields if r.data and r.data.fields else {}) %}<tr>
-<td><a href="/claims/{{ r.c.id }}">{{ r.c.ref }}</a></td>
-<td>{{ f.patient_name or r.c.contact_name or "" }}</td><td>{{ f.policy_no or r.c.policy_no or "—" }}</td>
-<td>{{ f.clinic or "" }}</td><td>{{ f.diagnosis or "" }}</td><td>{{ f.icd10 or "" }}</td><td>{{ f.service_date or "" }}</td>
-<td style="white-space:nowrap">{{ r.total }}</td>
-<td>{% if r.data.state == "running" %}<span class="warn">o'qilmoqda…</span>{% elif r.data.state == "done" %}<span class="ok">tayyor</span>{% elif r.data.state == "failed" %}<span class="bad">xato</span>{% else %}<span class="muted">—</span>{% endif %}</td>
-<td><span class="pill s-{{ r.c.status }}">{{ status_label(r.c.status) }}</span></td></tr>
-{% else %}<tr><td colspan="10" class="muted">Hali qabul qilingan arizalar yo'q.</td></tr>{% endfor %}
-</table></div>
+{% extends "base.html" %}{% from "ui.html" import icon, pill %}
+{% block title %}Qabul qilinganlar{% endblock %}
+{% block crumb %}<span class="crumb">2-qism</span>{% endblock %}
+{% block heading %}Qabul qilinganlar{% endblock %}
+{% block body %}
+<div class="kpis">
+<a class="card kpi" href="/accepted?status=accepted"><div class="ki k-gold">{{ icon("check", 20) }}</div><div><div class="kl">Ko'rib chiqilmoqda</div><div class="kv">{{ kpi.open }}</div><div class="ks">qaror chiqarilmagan</div></div></a>
+<a class="card kpi" href="/accepted?due=soon"><div class="ki k-warn">{{ icon("clock", 20) }}</div><div><div class="kl">Muddati yaqin</div><div class="kv">{{ kpi.soon }}</div><div class="ks">2 kun yoki kamroq qoldi</div></div></a>
+<a class="card kpi" href="/accepted?due=overdue"><div class="ki k-bad">{{ icon("alert", 20) }}</div><div><div class="kl">Muddati o'tgan</div><div class="kv">{{ kpi.overdue }}</div><div class="ks">{{ review_days }} kundan oshgan</div></div></a>
+<a class="card kpi" href="/accepted?status=paid"><div class="ki k-ok">{{ icon("wallet", 20) }}</div><div><div class="kl">To'langan summa</div><div class="kv" style="font-size:21px">{{ kpi.paid }}</div><div class="ks">«To'landi» arizalar qatorlari bo'yicha</div></div></a>
+</div>
+<div class="card">
+<div class="toolbar">
+<nav class="seg">
+<a href="/accepted{{ '?q=' ~ q if q }}" class="{{ 'on' if not status and not due }}">Hammasi <span class="n">{{ counts.values()|sum }}</span></a>
+{% for x in statuses %}<a href="/accepted?status={{ x }}{{ '&q=' ~ q if q }}" class="{{ 'on' if status == x }}">{{ status_label(x) }} <span class="n">{{ counts[x] }}</span></a>{% endfor %}
+{% if due %}<a class="on" href="/accepted">{{ "Muddati o'tgan" if due == "overdue" else "Muddati yaqin" }} {{ icon("x", 13) }}</a>{% endif %}
+</nav>
+<form class="tsearch" method="get" action="/accepted">{% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+<input type="search" name="q" value="{{ q }}" placeholder="Shu ro'yxatdan qidirish"><button class="btn ghost sm">{{ icon("search", 15) }}</button>
+<a class="btn ghost sm" href="/accepted/export.xlsx{% if status %}?status={{ status }}{% endif %}">{{ icon("download", 15) }}<span class="hide-sm">Excel</span></a></form>
+</div>
+<div class="scroll-x"><table class="tbl">
+<thead><tr><th>Ariza</th><th>F.I.Sh.</th><th class="hide-sm">Klinika / tashxis</th><th class="hide-sm">Xizmat sanasi</th><th>Summa</th><th>Muddat</th><th>Holati</th></tr></thead>
+<tbody>
+{% for r in rows %}{% set f = (r.data.fields if r.data and r.data.fields else {}) %}<tr data-href="/claims/{{ r.c.id }}">
+<td><a class="ref" href="/claims/{{ r.c.id }}">{{ r.c.ref }}</a><span class="sub">{{ f.policy_no or r.c.policy_no or "polis —" }}</span></td>
+<td>{{ f.patient_name or r.c.contact_name or "—" }}<span class="sub">{% if r.data.state == "running" %}<span class="warn">hujjatlar o'qilmoqda…</span>{% elif r.data.state == "failed" %}<span class="bad">o'qishda xato</span>{% elif r.data.state == "done" %}hujjatlar o'qildi{% else %}o'qilmagan{% endif %}</span></td>
+<td class="hide-sm">{{ f.clinic or "—" }}<span class="sub">{{ f.diagnosis or "" }}{% if f.icd10 %} · {{ f.icd10 }}{% endif %}</span></td>
+<td class="hide-sm num">{{ f.service_date or "—" }}</td>
+<td class="num" style="font-weight:600">{{ r.total or "—" }}</td>
+<td>{% set d = r.deadline %}{% if d %}<span class="pill t-{{ {'ok':'mute','soon':'warn','overdue':'bad','done':('warn' if d.late else 'ok')}[d.state] }}" title="Muddat: {{ d.due }}"><i></i>{{ d.text }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+<td>{{ pill(r.c.status) }}</td></tr>
+{% else %}<tr><td colspan="7"><div class="empty">{{ icon("check", 28) }}<br>{{ "Bu bo'limda arizalar yo'q." if (status or q or due) else "Hali qabul qilingan arizalar yo'q." }}</div></td></tr>{% endfor %}
+</tbody></table></div>
+</div>
 {% endblock %}

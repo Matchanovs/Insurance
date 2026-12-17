@@ -1,11 +1,17 @@
-{% extends "base.html" %}{% block body %}
-<div class="card"><h3 style="margin-top:0">Outbox: yuborilishini kutayotgan email javoblari</h3>
-{% if not smtp %}<p class="warn">SMTP sozlanmagan, Send hozircha ishlamaydi.</p>{% endif %}
+{% extends "base.html" %}{% from "ui.html" import icon, pill %}
+{% block title %}Outbox{% endblock %}
+{% block crumb %}<span class="crumb">Yuborilishini kutayotgan email javoblari</span>{% endblock %}
+{% block heading %}Outbox (email){% endblock %}
+{% block body %}
+{% if not smtp %}<div class="notice">{{ icon("alert") }}<span>SMTP sozlanmagan, shuning uchun «Send» hozircha ishlamaydi.</span></div>{% endif %}
+<div class="stack">
 {% for m in messages %}
-<div class="card"><div class="muted">{{ m.created_at }} · <a href="/claims/{{ m.claim_id }}">{{ m.ref }}</a> · to <b>{{ m.address }}</b></div>
-<div><b>{{ m.subject }}</b></div>{% if m.error %}<div class="bad">{{ m.error }}</div>{% endif %}
-<form method="post" action="/messages/{{ m.id }}/send"><textarea name="body">{{ m.body }}</textarea>
-<button>Send to {{ m.address }}</button></form>
-<form method="post" action="/messages/{{ m.id }}/discard" style="margin-top:6px"><button class="ghost">Bekor qilish</button></form></div>
-{% else %}<p class="muted">Hech narsa kutmayapti.</p>{% endfor %}</div>
+<div class="card"><div class="card-h"><a class="chip" href="/claims/{{ m.claim_id }}">{{ m.ref }}</a><b>{{ m.subject }}</b>
+<span class="muted" style="margin-left:auto;font-size:12.5px">{{ m.created_at|dt }} · {{ m.address }}</span></div>
+<div class="card-b">{% if m.error %}<div class="bad" style="margin-bottom:8px">{{ m.error }}</div>{% endif %}
+<form method="post" action="/messages/{{ m.id }}/send"><textarea name="body" style="min-height:200px">{{ m.body }}</textarea>
+<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn">{{ icon("send", 15) }} Send to {{ m.address }}</button>
+<button class="btn ghost" formaction="/messages/{{ m.id }}/discard">Bekor qilish</button></div></form></div></div>
+{% else %}<div class="card"><div class="empty">{{ icon("mail", 28) }}<br>Hech narsa kutmayapti.</div></div>{% endfor %}
+</div>
 {% endblock %}

@@ -218,6 +218,15 @@ class ClaimsService:
         fields = {"status": status}
         if status == "needs_docs":
             fields["staff_note"] = note
+        if status == "accepted":
+            if claim["status"] not in st.PART2 or not claim["accepted_at"]:
+                fields["accepted_at"] = now()           # the review deadline counts from here
+            fields["decided_at"] = None
+        elif status in st.DECIDED:
+            if not claim["decided_at"]:
+                fields["decided_at"] = now()
+        else:
+            fields["decided_at"] = None
         self.store.update_claim(claim_id, **fields)
         claim = self.store.claim(claim_id)
         if status in st.PART2 and claim_id and self.store.claim_data(claim_id)["state"] == "none":

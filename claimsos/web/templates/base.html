@@ -1,35 +1,160 @@
+{% from "ui.html" import icon, pill %}
+{% set nav_items = [
+  ("/", "index", "inbox", "Kelib tushgan arizalar", nav.review, ""),
+  ("/accepted", "accepted", "check", "Qabul qilinganlar", nav.overdue if nav.overdue else nav.accepted, "bad" if nav.overdue else ""),
+  ("/chat", "chat", "chat", "Chat", nav.chat, "gold"),
+] %}
+{% set nav_tools = [
+  ("/outbox", "outbox", "mail", "Outbox (email)", nav.outbox, ""),
+  ("/checklists", "checklists", "list", "Hujjatlar ro'yxati", 0, ""),
+] %}
 <!doctype html>
-<html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{ company }} · ClaimsOS</title>
+<html lang="uz" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}{{ title or "Panel" }}{% endblock %} · Apex Life ClaimsOS</title>
+<link rel="icon" type="image/png" href="/static/icon-light.png">
+<script>try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2433;--muted:#667085;--line:#e4e7ec;--ok:#067647;--bad:#b42318;--warn:#b54708;--accent:#1849a9}
-*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-header{background:var(--ink);color:#fff;padding:10px 20px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
-header a{color:#fff;text-decoration:none;opacity:.85}header a:hover{opacity:1}header b{font-size:16px;margin-right:12px}
-main{max-width:1150px;margin:20px auto;padding:0 16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase}
-.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:#eef2f6}
-.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.muted{color:var(--muted)}
-.s-collecting{background:#fef0c7}.s-complete{background:#dcfae6}.s-in_review{background:#d1e9ff}.s-closed{background:#eaecf0}
-.s-needs_docs{background:#fde2d2}.s-rejected,.s-pay_denied{background:#fee4e2}.s-accepted{background:#d1e9ff}.s-approved{background:#dcfae6}.s-partial{background:#fef0c7}.s-paid{background:#c7f0d8}
-header a.on{opacity:1;font-weight:600;border-bottom:2px solid #fff}input[type=text],input:not([type]){padding:5px 7px;border:1px solid var(--line);border-radius:6px}
-.chatbox{max-height:60vh;overflow:auto;display:flex;flex-direction:column;gap:8px}.bubble{max-width:75%;padding:8px 10px;border-radius:10px;white-space:pre-wrap}
-.b-in{background:#f2f4f7;align-self:flex-start}.b-out{background:#d1e9ff;align-self:flex-end}.b-staff{background:#1849a9;color:#fff;align-self:flex-end}
-.flash{background:#ecfdf3;border:1px solid #abefc6;padding:10px 14px;border-radius:8px;margin-bottom:16px}.preview{max-width:100%;max-height:420px;border:1px solid var(--line);border-radius:6px}
-td input{width:100%}
-button,select,input,textarea{font:inherit}button{background:var(--accent);color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer}
-button.ghost{background:#eef2f6;color:var(--ink)}textarea{width:100%;min-height:220px;padding:8px;border:1px solid var(--line);border-radius:6px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:800px){.grid{grid-template-columns:1fr}}
-.banner{background:#fffaeb;border:1px solid #fedf89;padding:10px 14px;border-radius:8px;margin-bottom:16px}
-pre{white-space:pre-wrap;background:#f9fafb;border:1px solid var(--line);padding:10px;border-radius:6px;margin:0}
-a{color:var(--accent)}
+:root,[data-theme=dark]{--bg:#0a1320;--surface:#0f1b2a;--surface-2:#142336;--surface-3:#1a2d44;--line:rgba(173,196,224,.10);--line-2:rgba(173,196,224,.18);
+ --ink:#e7edf5;--ink-2:#b8c4d3;--muted:#7f90a6;--gold:#d4b36a;--gold-2:#e6c987;--navy:#0f3350;
+ --primary:#d4b36a;--primary-ink:#0b1726;--primary-hover:#e2c27c;--focus:rgba(212,179,106,.45);
+ --ok:#3fbf8f;--ok-bg:rgba(63,191,143,.13);--bad:#f26d78;--bad-bg:rgba(242,109,120,.13);--warn:#f0b44c;--warn-bg:rgba(240,180,76,.13);
+ --info:#6cb0f5;--info-bg:rgba(108,176,245,.13);--gold-bg:rgba(212,179,106,.14);--mute-bg:rgba(127,144,166,.14);
+ --shadow:0 1px 2px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.18);--b-in:#1a2d44;--b-out:#14304d;--b-staff:#3b3220}
+[data-theme=light]{--bg:#f3f5f8;--surface:#ffffff;--surface-2:#f7f9fb;--surface-3:#eef2f6;--line:#e4e9ef;--line-2:#d5dde7;
+ --ink:#0f2236;--ink-2:#334559;--muted:#64758a;--gold:#b8924a;--gold-2:#a6823d;--navy:#0f3350;
+ --primary:#0f3350;--primary-ink:#ffffff;--primary-hover:#174669;--focus:rgba(15,51,80,.28);
+ --ok:#11845b;--ok-bg:#e3f5ec;--bad:#c4283a;--bad-bg:#fde8ea;--warn:#a96506;--warn-bg:#fdf1dc;
+ --info:#1f62b0;--info-bg:#e5effb;--gold-bg:#f7efdd;--mute-bg:#eef1f5;
+ --shadow:0 1px 2px rgba(15,34,54,.06),0 6px 18px rgba(15,34,54,.06);--b-in:#eef2f6;--b-out:#e5effb;--b-staff:#f7efdd}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;font:14px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+a{color:inherit}.ic{flex:none;vertical-align:-3px}
+.app{display:grid;grid-template-columns:252px 1fr;min-height:100vh}
+.side{position:sticky;top:0;height:100vh;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:18px 14px;gap:18px;z-index:30}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 8px 4px;text-decoration:none}
+.brand img.icon{width:34px;height:34px}.brand .wm{height:15px;display:block}.brand small{display:block;color:var(--muted);font-size:11px;letter-spacing:.12em;margin-top:3px}
+[data-theme=dark] .only-light,[data-theme=light] .only-dark{display:none!important}
+.navg{display:flex;flex-direction:column;gap:2px}.navg h6{margin:6px 10px 6px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.navg a{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;text-decoration:none;color:var(--ink-2);font-weight:500;position:relative}
+.navg a:hover{background:var(--surface-2);color:var(--ink)}
+.navg a.on{background:var(--gold-bg);color:var(--ink)}.navg a.on::before{content:"";position:absolute;left:-14px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--gold)}
+.navg a.on .ic{color:var(--gold)}
+.badge{margin-left:auto;min-width:22px;height:20px;padding:0 7px;border-radius:99px;font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;background:var(--surface-3);color:var(--ink-2)}
+.badge.bad{background:var(--bad);color:#fff}.badge.gold{background:var(--gold);color:#1b1406}
+.side-foot{margin-top:auto;border-top:1px solid var(--line);padding:14px 8px 0;display:flex;flex-direction:column;gap:7px;font-size:12.5px;color:var(--muted)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;background:var(--muted)}.dot.on{background:var(--ok);box-shadow:0 0 0 3px var(--ok-bg)}
+.main{min-width:0;display:flex;flex-direction:column}
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:14px 28px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top h1{font-size:18px;margin:0;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .crumb{color:var(--muted);font-size:12.5px;display:block;font-weight:500;text-decoration:none}
+.gsearch{margin-left:auto;position:relative;width:min(340px,40vw)}.gsearch .ic{position:absolute;left:11px;top:10px;color:var(--muted)}
+.gsearch input{width:100%;padding:8px 12px 8px 36px;border-radius:10px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink)}
+.iconbtn{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:10px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink-2);cursor:pointer;padding:0;flex:none}
+.iconbtn:hover{color:var(--ink);border-color:var(--gold)}
+.burger{display:none}
+.content{padding:24px 28px 48px;max-width:1440px;width:100%}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.card-h{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.card-h h3{margin:0;font-size:14.5px;font-weight:650}.card-b{padding:16px 18px}
+.stack{display:flex;flex-direction:column;gap:18px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:20px}
+.kpi{display:flex;gap:14px;align-items:flex-start;padding:16px 18px;text-decoration:none;transition:border-color .15s,transform .15s}
+a.kpi:hover{border-color:var(--gold);transform:translateY(-1px)}
+.kpi .ki{width:40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;flex:none}
+.kpi .kl{color:var(--muted);font-size:12.5px;font-weight:500}.kpi .kv{font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.15;margin-top:2px;font-variant-numeric:tabular-nums}
+.kpi .ks{font-size:12px;color:var(--muted)}
+.k-info{background:var(--info-bg);color:var(--info)}.k-warn{background:var(--warn-bg);color:var(--warn)}.k-ok{background:var(--ok-bg);color:var(--ok)}.k-bad{background:var(--bad-bg);color:var(--bad)}.k-gold{background:var(--gold-bg);color:var(--gold)}
+.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--line)}
+.seg{display:flex;gap:4px;flex-wrap:wrap}
+.seg a{padding:6px 11px;border-radius:8px;text-decoration:none;color:var(--ink-2);font-weight:500;font-size:13px;display:inline-flex;gap:6px;align-items:center}
+.seg a:hover{background:var(--surface-2)}.seg a.on{background:var(--surface-3);color:var(--ink)}
+.seg a .n{font-size:11.5px;color:var(--muted);font-weight:600}
+.tsearch{margin-left:auto;display:flex;gap:6px}
+input,select,textarea,button{font:inherit;color:inherit}
+input[type=text],input[type=search],input:not([type]),select,textarea{background:var(--surface-2);border:1px solid var(--line-2);border-radius:9px;padding:7px 10px;color:var(--ink)}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px var(--focus)}
+textarea{width:100%;min-height:110px;resize:vertical}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 14px;border-radius:9px;border:1px solid transparent;background:var(--primary);color:var(--primary-ink);font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--primary-hover)}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.ghost{background:transparent;border-color:var(--line-2);color:var(--ink)}.btn.ghost:hover{border-color:var(--gold);background:var(--surface-2)}
+.btn.danger{background:transparent;border-color:color-mix(in srgb,var(--bad) 45%,transparent);color:var(--bad)}.btn.danger:hover{background:var(--bad-bg)}
+.btn.ok{background:var(--ok);color:#fff}.btn.ok:hover{filter:brightness(1.07)}
+.btn.sm{padding:5px 10px;font-size:12.5px;border-radius:8px}.btn.block{width:100%}
+.tbl{width:100%;border-collapse:separate;border-spacing:0}
+.tbl th{text-align:left;font-size:11.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}.tbl tbody tr[data-href]{cursor:pointer}.tbl tbody tr:hover td{background:var(--surface-2)}
+.tbl .ref{font-weight:650;text-decoration:none;font-variant-numeric:tabular-nums}.tbl .ref:hover{color:var(--gold)}
+.sub{display:block;color:var(--muted);font-size:12.5px}.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll-x{overflow-x:auto}
+.empty{padding:40px 18px;text-align:center;color:var(--muted)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 8px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.pill i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.t-info{background:var(--info-bg);color:var(--info)}.t-warn{background:var(--warn-bg);color:var(--warn)}.t-ok{background:var(--ok-bg);color:var(--ok)}
+.t-bad{background:var(--bad-bg);color:var(--bad)}.t-gold{background:var(--gold-bg);color:var(--gold)}.t-mute{background:var(--mute-bg);color:var(--muted)}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:8px;font-size:12px;font-weight:500;background:var(--surface-3);color:var(--ink-2);white-space:nowrap;text-decoration:none}
+.prog{display:flex;align-items:center;gap:8px;min-width:110px}.prog .bar{flex:1;height:6px;border-radius:9px;background:var(--surface-3);overflow:hidden}
+.prog .bar span{display:block;height:100%;background:var(--ok);border-radius:9px}.prog .bar span.w{background:var(--warn)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.muted{color:var(--muted)}.gold{color:var(--gold)}
+.toast{display:flex;gap:10px;align-items:center;padding:11px 14px;border-radius:11px;background:var(--ok-bg);color:var(--ok);border:1px solid color-mix(in srgb,var(--ok) 30%,transparent);margin-bottom:18px;font-weight:500}
+.toast.bad{background:var(--bad-bg);color:var(--bad);border-color:color-mix(in srgb,var(--bad) 30%,transparent)}
+.notice{display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:11px;background:var(--warn-bg);color:var(--warn);margin-bottom:18px;font-size:13px}
+.notice a{font-weight:600}
+pre{white-space:pre-wrap;word-break:break-word;background:var(--surface-2);border:1px solid var(--line);padding:10px 12px;border-radius:9px;margin:0;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink-2)}
+label.chk{display:inline-flex;gap:7px;align-items:center;color:var(--ink-2);font-size:13px;cursor:pointer}
+details>summary{cursor:pointer;color:var(--muted);font-size:13px;list-style:none}details>summary::-webkit-details-marker{display:none}
+details>summary::before{content:"▸ "}details[open]>summary::before{content:"▾ "}
+.scrim{display:none}
+@media (max-width:1100px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:860px){
+ .app{grid-template-columns:1fr}.side{position:fixed;left:0;top:0;bottom:0;width:268px;transform:translateX(-100%);transition:transform .2s;box-shadow:var(--shadow)}
+ body.nav-open .side{transform:none}body.nav-open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:25}
+ .burger{display:inline-flex}.top{padding:10px 14px;gap:10px}.content{padding:16px 14px 40px}.gsearch{display:none}
+ .hide-sm{display:none}.kpi .kv{font-size:22px}.kpi{padding:13px}.kpi .ki{display:none}.tsearch{margin-left:0;width:100%}.tsearch input{flex:1}
+ #themeBtn{margin-left:auto}
+}
+{% block style %}{% endblock %}
 </style></head><body>
-<header><b>ClaimsOS</b><a href="/">1. Kelib tushgan arizalar</a><a href="/accepted">2. Qabul qilinganlar</a><a href="/chat">Chat</a><a href="/outbox">Outbox</a><a href="/checklists">Hujjatlar ro'yxati</a>
-<span class="muted" style="margin-left:auto;color:#cfd4dc">{{ company }} · email {{ "yoniq" if email_on else "o'chiq" }} · Telegram {{ "yoniq" if telegram_on else "o'chiq" }}</span></header>
-<main>
-{% if not auto_reply %}<div class="banner">Email javoblari <b>avtomatik yuborilmaydi</b> (EMAIL_AUTO_REPLY o'chiq). Ular <a href="/outbox">Outbox</a>da Send bosilguncha turadi.</div>{% endif %}
-{% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
+<div class="app">
+<aside class="side" id="side">
+<a class="brand" href="/" aria-label="Bosh sahifa">
+<img class="icon only-dark" src="/static/icon-dark.png" alt=""><img class="icon only-light" src="/static/icon-light.png" alt="">
+<span><img class="wm only-dark" src="/static/wordmark-dark.png" alt="Apex Life"><img class="wm only-light" src="/static/wordmark-light.png" alt="Apex Life"><small>CLAIMSOS</small></span></a>
+<nav class="navg"><h6>Arizalar</h6>
+{% for href, key, ic, label, n, tone_ in nav_items %}<a href="{{ href }}" class="{{ 'on' if page == key or (key == 'index' and page == 'claim' and part == 1) or (key == 'accepted' and page == 'claim' and part == 2) }}">{{ icon(ic) }}<span>{{ label }}</span>{% if n %}<span class="badge {{ tone_ }}">{{ n }}</span>{% endif %}</a>{% endfor %}
+</nav>
+<nav class="navg"><h6>Sozlamalar</h6>
+{% for href, key, ic, label, n, tone_ in nav_tools %}<a href="{{ href }}" class="{{ 'on' if page == key }}">{{ icon(ic) }}<span>{{ label }}</span>{% if n %}<span class="badge">{{ n }}</span>{% endif %}</a>{% endfor %}
+</nav>
+<div class="side-foot">
+<span><span class="dot {{ 'on' if telegram_on }}"></span>Telegram bot {{ "yoniq" if telegram_on else "o'chiq" }}</span>
+<span><span class="dot {{ 'on' if email_on }}"></span>Email {{ "yoniq" if email_on else "o'chiq" }}</span>
+<span><span class="dot {{ 'on' if gemini_on }}"></span>Gemini (AI) {{ "yoniq" if gemini_on else "o'chiq" }}</span>
+<span class="muted" style="margin-top:4px">Ko'rib chiqish muddati: {{ review_days }} kun</span>
+</div>
+</aside>
+<div class="scrim" onclick="document.body.classList.remove('nav-open')"></div>
+<div class="main">
+<header class="top">
+<button class="iconbtn burger" type="button" aria-label="Menyu" onclick="document.body.classList.toggle('nav-open')">{{ icon("menu") }}</button>
+<div style="min-width:0">{% block crumb %}{% endblock %}<h1>{% block heading %}{{ title }}{% endblock %}</h1></div>
+<form class="gsearch" action="/search" method="get" role="search">{{ icon("search", 16) }}<input type="search" name="q" placeholder="Raqam, ism, telefon yoki polis…" value="{{ q or '' }}" aria-label="Qidirish"></form>
+<button class="iconbtn" type="button" id="themeBtn" aria-label="Mavzuni almashtirish" title="Yorug' / qorong'i">
+<span class="only-dark">{{ icon("sun") }}</span><span class="only-light">{{ icon("moon") }}</span></button>
+</header>
+<main class="content">
+{% if not auto_reply and page in ("index", "outbox") and nav.outbox %}<div class="notice">{{ icon("mail") }}<span>Email javoblari avtomatik yuborilmaydi: ular <a href="/outbox">Outbox</a>da «Send» bosilguncha turadi.</span></div>{% endif %}
+{% if flash %}<div class="toast {{ 'bad' if flash.startswith('Mijozga yuborilmadi') }}">{{ icon("check" if not flash.startswith('Mijozga yuborilmadi') else "alert") }}<span>{{ flash }}</span></div>{% endif %}
 {% block body %}{% endblock %}
-</main></body></html>
+</main></div></div>
+<script>
+(function(){
+  var b=document.getElementById("themeBtn");
+  b.addEventListener("click",function(){var r=document.documentElement,t=r.dataset.theme==="light"?"dark":"light";r.dataset.theme=t;try{localStorage.setItem("theme",t)}catch(e){}});
+  document.querySelectorAll("tr[data-href]").forEach(function(tr){tr.addEventListener("click",function(e){if(e.target.closest("a,button,input,select,form"))return;
+    if(e.metaKey||e.ctrlKey){window.open(tr.dataset.href);}else{location.href=tr.dataset.href;}});});
+  var t=document.querySelector(".toast");if(t&&history.replaceState){var u=new URL(location.href);if(u.searchParams.has("msg")){u.searchParams.delete("msg");history.replaceState(null,"",u);}}
+})();
+</script>
+{% block script %}{% endblock %}
+</body></html>

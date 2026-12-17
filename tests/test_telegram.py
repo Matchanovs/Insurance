@@ -265,7 +265,7 @@ def test_email_does_not_offer_the_telegram_checklist(service):
 def test_dashboard_template_upload(service):
     c = TestClient(create_app(service, EmailChannel(service)))
     page = c.get("/checklists", auth=("admin", "secret")).text
-    assert "not uploaded yet" in page
+    assert "not uploaded yet" in page or "hali yuklanmagan" in page
     r = c.post("/checklists/apex_claim/template", auth=("admin", "secret"),
                files={"file": ("form.pdf", make_pdf("Form"), PDF)}, follow_redirects=False)
     assert r.status_code == 303
