@@ -271,3 +271,12 @@ def test_picked_semantics():
     assert picked([], allowed) == []
     assert picked(["a", "b", "c"], allowed) == []
     assert picked(["a", "zz"], allowed) == ["a"]
+
+
+def test_filter_links_are_real_urls(web):
+    c, _ = web
+    for url in ("/?status=in_review", "/?channel=telegram", "/accepted?status=accepted", "/accepted?due=overdue"):
+        page = c.get(url, auth=AUTH).text
+        assert "built-in method" not in page and "<bound method" not in page
+        hrefs = re.findall(r'href="([^"]*)"', page)
+        assert all(h.startswith(("/", "#", "http")) for h in hrefs), [h for h in hrefs if not h.startswith(("/", "#", "http"))]

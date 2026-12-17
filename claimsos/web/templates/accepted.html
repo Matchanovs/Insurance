@@ -12,7 +12,7 @@
 <div class="card">
 <div class="toolbar">
 <div class="fchips"><span class="rcount">{{ rows|length }} ta ariza{% if filtered %} (jami {{ total }}){% endif %}</span>
-{% for f in filters.values() if f.active %}<a class="fchip" href="{{ f.clear }}" title="Filtrni olib tashlash"><b>{{ f.title }}:</b> {{ f.summary }} {{ icon("x", 13) }}</a>{% endfor %}
+{% for f in filters.values() if f.active %}<a class="fchip" href="{{ f.clear_url }}" title="Filtrni olib tashlash"><b>{{ f.title }}:</b> {{ f.summary }} {{ icon("x", 13) }}</a>{% endfor %}
 {% if filtered %}<a class="btn ghost sm" href="{{ clear_all }}">Hammasini tozalash</a>{% endif %}
 </div>
 <form class="tsearch" method="get" action="/accepted">{% for k, v in keep %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}

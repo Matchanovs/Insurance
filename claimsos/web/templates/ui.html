@@ -42,6 +42,6 @@
 <div class="xf-list">
 {% for o in f.options %}<label class="xf-row"><input type="checkbox" name="{{ f.name }}" value="{{ o.value }}" {{ 'checked' if o.checked }}><span>{{ o.label }}</span><span class="n">{{ o.count }}</span></label>{% endfor %}
 </div>
-<div class="xf-btns"><a class="btn ghost sm" href="{{ f.clear }}">Tozalash</a><button class="btn sm" type="submit">OK</button></div>
+<div class="xf-btns"><a class="btn ghost sm" href="{{ f.clear_url }}">Tozalash</a><button class="btn sm" type="submit">OK</button></div>
 </form></details>
 {%- endmacro %}

@@ -73,7 +73,7 @@ def column_filters(path: str, params: dict, columns: dict) -> dict:
             "options": [{"value": v, "label": lab, "count": n, "checked": not chosen or v in chosen}
                         for v, lab, n in options],
             "keep": [(k, x) for k, v in keep.items() for x in (v if isinstance(v, list) else [v]) if x],
-            "clear": page_url(path, keep),
+            "clear_url": page_url(path, keep),
             "summary": ", ".join(lab for v, lab, _ in options if v in chosen),
         }
     return out
