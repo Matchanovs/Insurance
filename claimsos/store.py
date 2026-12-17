@@ -74,6 +74,13 @@ CREATE TABLE IF NOT EXISTS kv (
     value TEXT
 );
 
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,        -- secrets are stored encrypted (see secretbox.py)
+    secret INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS tg_profile (
     chat_id TEXT PRIMARY KEY,
     full_name TEXT,
@@ -435,6 +442,20 @@ class Store:
     def tg_profile_clear(self, chat_id: str) -> None:
         with self.tx() as c:
             c.execute("DELETE FROM tg_profile WHERE chat_id=?", (chat_id,))
+
+    # ---- settings changed on the dashboard ------------------------------------------------
+    def settings_rows(self) -> dict[str, sqlite3.Row]:
+        return {r["key"]: r for r in self.q("SELECT * FROM app_settings")}
+
+    def setting_put(self, key: str, value: str, secret: bool = False) -> None:
+        with self.tx() as c:
+            c.execute("INSERT INTO app_settings(key, value, secret, updated_at) VALUES (?, ?, ?, ?) "
+                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value, secret=excluded.secret, "
+                      "updated_at=excluded.updated_at", (key, value, int(secret), now()))
+
+    def setting_delete(self, key: str) -> None:
+        with self.tx() as c:
+            c.execute("DELETE FROM app_settings WHERE key=?", (key,))
 
     def kv_get(self, key: str, default: str | None = None) -> str | None:
         row = self.one("SELECT value FROM kv WHERE key=?", key)
