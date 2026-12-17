@@ -141,6 +141,21 @@ def test_without_gemini_the_table_is_filled_by_hand(service):
     service.gemini = None
     service.set_status(claim["id"], "accepted", notify=False)
     assert service.store.claim_data(claim["id"])["state"] == "failed"
+    c = client(service)
+    page = c.get("/accepted", auth=AUTH)
+    assert page.status_code == 200 and claim["ref"] in page.text
+    assert c.get("/accepted/export.xlsx", auth=AUTH).status_code == 200
+    assert c.get(f"/claims/{claim['id']}", auth=AUTH).status_code == 200
+
+
+def test_accepted_list_survives_an_odd_amount(service):
+    _, claim = submitted_claim(service, "505")
+    service.gemini = None
+    service.set_status(claim["id"], "accepted", notify=False)
+    service.store.set_claim_data(claim["id"], fields={"total_amount": "kelishilgan", "currency": "UZS"})
+    assert client(service).get("/accepted", auth=AUTH).status_code == 200
+    service.store.set_claim_data(claim["id"], fields={"total_amount": 1250000, "currency": "UZS"})
+    assert "1 250 000.00 UZS" in client(service).get("/accepted", auth=AUTH).text
 
 
 def test_chat_with_a_bot_customer(service):

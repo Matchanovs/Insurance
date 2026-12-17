@@ -40,6 +40,20 @@ def _mask(v, keep: int = 4) -> str:
     return v if len(v) <= keep else "•" * (len(v) - keep) + v[-keep:]
 
 
+def _money(v):
+    return "{:,.2f}".format(v).replace(",", " ")
+
+
+def _amount(v):
+    """Read a stored amount for display; anything unreadable counts as missing."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    try:
+        return _num(str(v)) if v not in (None, "") else None
+    except HTTPException:
+        return None
+
+
 def _num(v):
     v = (v or "").strip().replace(" ", "").replace("\u00a0", "").replace(",", ".")
     if not v:
@@ -98,6 +112,14 @@ def create_app(service: ClaimsService, email_channel=None) -> FastAPI:
                 d = store.claim_data(c["id"])
                 row["data"] = d
                 row["items_total"] = sum(i["amount"] or 0 for i in store.items(c["id"]))
+                f = (d or {}).get("fields") or {}
+                total = _amount(f.get("total_amount"))
+                if total is not None:
+                    row["total"] = _money(total) + (" " + str(f.get("currency") or "")).rstrip()
+                elif row["items_total"]:
+                    row["total"] = _money(row["items_total"])
+                else:
+                    row["total"] = ""
             rows.append(row)
         return rows
 

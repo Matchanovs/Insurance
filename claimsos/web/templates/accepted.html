@@ -7,11 +7,11 @@
 </div></div>
 <div class="card" style="overflow-x:auto"><table>
 <tr><th>Raqam</th><th>F.I.Sh.</th><th>Polis</th><th>Klinika</th><th>Tashxis</th><th>MKB-10</th><th>Xizmat sanasi</th><th>Summa</th><th>Hujjatlar o'qilishi</th><th>Holati</th></tr>
-{% for r in rows %}{% set f = r.data.fields %}<tr>
+{% for r in rows %}{% set f = (r.data.fields if r.data and r.data.fields else {}) %}<tr>
 <td><a href="/claims/{{ r.c.id }}">{{ r.c.ref }}</a></td>
 <td>{{ f.patient_name or r.c.contact_name or "" }}</td><td>{{ f.policy_no or r.c.policy_no or "—" }}</td>
 <td>{{ f.clinic or "" }}</td><td>{{ f.diagnosis or "" }}</td><td>{{ f.icd10 or "" }}</td><td>{{ f.service_date or "" }}</td>
-<td style="white-space:nowrap">{% if f.total_amount is not none and f.total_amount != "" %}{{ "{:,.2f}".format(f.total_amount|float).replace(",", " ") }} {{ f.currency or "" }}{% elif r.items_total %}{{ "{:,.2f}".format(r.items_total).replace(",", " ") }}{% endif %}</td>
+<td style="white-space:nowrap">{{ r.total }}</td>
 <td>{% if r.data.state == "running" %}<span class="warn">o'qilmoqda…</span>{% elif r.data.state == "done" %}<span class="ok">tayyor</span>{% elif r.data.state == "failed" %}<span class="bad">xato</span>{% else %}<span class="muted">—</span>{% endif %}</td>
 <td><span class="pill s-{{ r.c.status }}">{{ status_label(r.c.status) }}</span></td></tr>
 {% else %}<tr><td colspan="10" class="muted">Hali qabul qilingan arizalar yo'q.</td></tr>{% endfor %}
