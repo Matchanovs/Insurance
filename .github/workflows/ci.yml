@@ -1,0 +1,12 @@
+name: tests
+on: [push]
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile test build test
+      - run: docker compose --profile test run --rm --no-deps test ruff check .
+      - run: docker compose --profile test run --rm test pytest -q -n auto --dist loadgroup -p no:cacheprovider

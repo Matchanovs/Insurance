@@ -171,7 +171,8 @@ def test_complete_checklist_moves_the_claim_on(world):
     claim = accept_documents(world, make_claim(world), skip=("application",))
     assert claim.status == Status.DOCS_COLLECTING
     client = world.client(world.specialist)
-    client.post(f"/documents/claim/{claim.pk}/upload/", {"files": [upload_file(data=image(500))], "doc_type": "application"})
+    client.post(f"/documents/claim/{claim.pk}/upload/", {
+        "files": [upload_file(data=image(500))], "doc_type": "application"})
     with world.as_system():
         document = Document.objects.get(doc_type="application")
     url = f"/documents/{document.pk}/review/"

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts one role of the application: web, worker, beat or bot. Anything else runs as a command.
+# Starts one role of the application: web, worker, beat, bot or backup. Anything else runs as a command.
 set -e
 
 # Local use only: create secrets once and keep them in a volume. In production they must come from .env.
@@ -22,6 +22,7 @@ case "$1" in
     exec gunicorn config.wsgi --bind 0.0.0.0:8000 --workers "${WEB_WORKERS:-3}" --timeout 60 --access-logfile - ;;
   worker) exec celery -A config worker --loglevel INFO --concurrency "${WORKER_CONCURRENCY:-2}" ;;
   beat) exec celery -A config beat --loglevel INFO --schedule /tmp/celerybeat ;;
+  backup) exec sh /app/docker/backup.sh loop ;;
   bot) exec python manage.py run_bots ;;
   *) exec "$@" ;;
 esac

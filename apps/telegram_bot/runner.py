@@ -1,6 +1,7 @@
 """Connects aiogram to the conversation in flow.py."""
 import asyncio
 import logging
+from pathlib import Path
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.session.aiohttp import AiohttpSession
@@ -26,6 +27,7 @@ from .models import TelegramBot
 from .services import digest
 
 log = logging.getLogger(__name__)
+ALIVE = Path("/tmp/bot-alive")  # noqa: S108 (the health check of the container looks at its age)
 
 
 def make_bot(token) -> Bot:
@@ -151,6 +153,7 @@ async def run_all(refresh_seconds=15):
     tasks = {}
     try:
         while True:
+            ALIVE.touch()
             wanted = await _wanted()
             for key in [k for k in tasks if k not in wanted]:
                 tasks.pop(key).cancel()

@@ -1,0 +1,9 @@
+# Gets and renews the HTTPS certificate by itself.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	request_body {
+		max_size 200MB
+	}
+	header -Server
+	reverse_proxy web:8000
+}
