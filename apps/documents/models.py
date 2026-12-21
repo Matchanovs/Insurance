@@ -1,14 +1,12 @@
-import uuid
 from pathlib import PurePath
 
 from django.db import models
 
-from apps.tenants.models import TenantModel
+from apps.tenants.models import TenantModel, tenant_file
 
 
 def document_path(instance, filename):
-    # never the original name on disk: it may hold personal data or odd characters
-    return f"{instance.tenant_id}/documents/{uuid.uuid4().hex}{PurePath(filename).suffix.lower()[:6]}"
+    return tenant_file(instance, "documents", PurePath(filename).suffix.lower()[:6])
 
 
 class ChecklistTemplate(TenantModel):

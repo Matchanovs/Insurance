@@ -33,6 +33,11 @@ class CrossTenantError(RuntimeError):
     """An object of one tenant was about to be saved with data of another."""
 
 
+def tenant_file(instance, folder, suffix):
+    """Storage name inside the company's own folder. Never uses the original file name: it may hold personal data."""
+    return f"{instance.tenant_id or require_tenant().pk}/{folder}/{uuid.uuid4().hex}{suffix}"
+
+
 class TenantModel(BaseModel):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, editable=False, related_name="+")
     created_by = models.ForeignKey(

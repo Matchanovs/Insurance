@@ -1,5 +1,6 @@
 """Text from PDFs and photos. Runs only in the Celery worker."""
 import io
+import os
 import re
 
 import pdfplumber
@@ -7,6 +8,8 @@ import pypdfium2
 import pytesseract
 from PIL import Image, ImageOps
 
+# one thread per page: several workers at once would otherwise slow each other down badly
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 LANGS = "uzb+uzb_cyrl+rus+eng"
 MAX_OCR_PAGES = 15
 MIN_TEXT = 40  # a page with less text than this is treated as a scan

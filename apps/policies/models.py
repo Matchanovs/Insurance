@@ -2,7 +2,7 @@ from django.db import models
 
 from apps.core.crypto import EncryptedTextField
 from apps.core.text import name_key, search_key
-from apps.tenants.models import TenantModel
+from apps.tenants.models import TenantModel, tenant_file
 
 DEFAULT_CLAUSES = {
     "event_clause": "4-бўлими 4.1 (б)",
@@ -108,6 +108,10 @@ class Policy(TenantModel):
         super().save(*args, **kwargs)
 
 
+def import_path(instance, filename):
+    return tenant_file(instance, "imports", ".csv" if filename.lower().endswith(".csv") else ".xlsx")
+
+
 class PolicyImport(TenantModel):
     class Status(models.TextChoices):
         MAPPING = "mapping", "Ustunlar tanlanmoqda"
@@ -116,7 +120,7 @@ class PolicyImport(TenantModel):
         FAILED = "failed", "Xato"
 
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="+")
-    file = models.FileField(upload_to="imports/%Y/%m/")
+    file = models.FileField(upload_to=import_path)
     filename = models.CharField(max_length=200)
     mapping = models.JSONField(default=dict)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.MAPPING)

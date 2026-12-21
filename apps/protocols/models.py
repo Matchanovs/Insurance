@@ -1,19 +1,15 @@
 from django.db import models
 
 from apps.claims.models import ClaimType
-from apps.tenants.models import TenantModel
+from apps.tenants.models import TenantModel, tenant_file
 
 
 def template_path(instance, filename):
-    import uuid
-
-    return f"{instance.tenant_id}/templates/{uuid.uuid4().hex}.docx"
+    return tenant_file(instance, "templates", ".docx")
 
 
 def protocol_path(instance, filename):
-    import uuid
-
-    return f"{instance.tenant_id}/protocols/{uuid.uuid4().hex}{'.pdf' if filename.endswith('.pdf') else '.docx'}"
+    return tenant_file(instance, "protocols", ".pdf" if filename.endswith(".pdf") else ".docx")
 
 
 class ProtocolTemplate(TenantModel):

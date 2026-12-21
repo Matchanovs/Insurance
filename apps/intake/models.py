@@ -1,7 +1,11 @@
 from django.db import models
 
 from apps.core.crypto import EncryptedTextField
-from apps.tenants.models import TenantModel
+from apps.tenants.models import TenantModel, tenant_file
+
+
+def mail_path(instance, filename):
+    return tenant_file(instance, "mail", ".eml")
 
 
 class Mailbox(TenantModel):
@@ -43,7 +47,7 @@ class IntakeItem(TenantModel):
     body = models.TextField(blank=True)
     received_at = models.DateTimeField()
     message_id = models.CharField(max_length=500, blank=True)
-    raw = models.FileField(upload_to="mail/%Y/%m/", null=True)
+    raw = models.FileField(upload_to=mail_path, null=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.NEW)
     linked_claim = models.ForeignKey("claims.Claim", on_delete=models.SET_NULL, null=True, related_name="intake_items")
     matched_policy = models.ForeignKey("policies.Policy", on_delete=models.SET_NULL, null=True, related_name="+")

@@ -7,6 +7,7 @@ import ipaddress
 import re
 import socket
 import ssl
+from datetime import timedelta
 from email.message import EmailMessage
 from email.policy import default as policy
 
@@ -87,7 +88,8 @@ def fetch_new(box, limit=25):
             criteria = f"UID {box.last_uid + 1}:*"
         else:
             months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
-            today = timezone.localdate()
+            # one day extra: the server may count days in another time zone; duplicates are filtered later
+            today = timezone.localdate() - timedelta(days=1)
             criteria = f"SINCE {today.day}-{months[today.month - 1]}-{today.year}"
         typ, data = imap.uid("search", None, criteria)
         if typ != "OK":
