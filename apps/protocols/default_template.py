@@ -47,6 +47,7 @@ def _table(doc, rows, widths, borders=True, size=11, bold_rows=()):
             run = cell.paragraphs[0].add_run(text)
             run.font.size, run.bold = Pt(size), i in bold_rows
             cell.paragraphs[0].paragraph_format.space_after = Pt(2)
+            cell.paragraphs[0].paragraph_format.keep_with_next = i in bold_rows and i < len(rows) - 1
         cant_split = OxmlElement("w:cantSplit")
         table.rows[i]._tr.get_or_add_trPr().append(cant_split)
     doc.add_paragraph()

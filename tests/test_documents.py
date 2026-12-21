@@ -38,7 +38,7 @@ def test_other_files_are_refused(data):
 def test_size_limit(settings):
     settings.MAX_UPLOAD_MB = 0
     with pytest.raises(ValidationError, match="katta"):
-        prepare(image(), "a.png")
+        prepare(image(), "xat.png")
 
 
 def test_upload_page_reports_each_file(world):
@@ -46,12 +46,12 @@ def test_upload_page_reports_each_file(world):
     client = world.client(world.specialist)
     url = f"/documents/claim/{claim.pk}/upload/"
     good = image()
-    html = page(client.post(url, {"files": [upload_file("a.png", good), upload_file("b.exe", b"MZ"),
+    html = page(client.post(url, {"files": [upload_file("xat.png", good), upload_file("b.exe", b"MZ"),
                                             upload_file("c.png", good)], "doc_type": "application"}, follow=True))
     assert "1 ta fayl yuklandi" in html and "b.exe: Faqat PDF" in html and "c.png: Bu fayl allaqachon" in html
     with world.as_system():
         document = Document.objects.get()
-        assert document.original_name == "a.png" and "a.png" not in document.file.name
+        assert document.original_name == "xat.png" and "xat.png" not in document.file.name
         assert str(world.tenant.pk) in document.file.name
 
 

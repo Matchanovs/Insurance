@@ -79,6 +79,7 @@ class Demo:
         from apps.policies.models import Product
 
         with self.as_(self.admin):
+            Product.objects.update(rules_approved_date=date(2024, 1, 15), offer_approved_date=date(2024, 2, 1))
             self.product = Product.objects.get(code="credit_life")
             config, _ = CommitteeConfig.objects.update_or_create(product=self.product, defaults={
                 "finance_director_short_name": "Б.Молиев", "chief_accountant_short_name": "Г.Тўловова",

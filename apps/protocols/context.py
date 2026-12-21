@@ -15,6 +15,19 @@ TEXTS = ("insured_full_name", "cause_text", "applicant_full_name", "applicant_re
          "contract_number", "policy_number", "registry_office", "death_certificate_number", "beneficiary_name",
          "meeting_time", "tmek_office", "tmek_number", "disability_group")
 
+# Values an administrator enters once, with the place to enter them. An empty one would leave a gap in the protocol.
+CONFIGURED = {
+    "city": "shahar (Kompaniya ma'lumotlari)", "meeting_address": "yig'ilish manzili (Kompaniya ma'lumotlari)",
+    "rules_title": "qoidalar nomi (Mahsulotlar)", "rules_approved_date": "qoidalar tasdiqlangan sana (Mahsulotlar)",
+    "offer_approved_date": "oferta tasdiqlangan sana (Mahsulotlar)",
+    "rules_event_clause": "hodisa bandi (Mahsulotlar)", "rules_exclusion_clause": "istisnolar bandi (Mahsulotlar)",
+    "rules_payout_clause": "to'lov bandi (Mahsulotlar)", "offer_payout_clause": "oferta to'lov bandi (Mahsulotlar)",
+    "secretary_short_name": "qo'mita kotibi (Sug'urta qo'mitasi)",
+    "finance_director_short_name": "moliya direktori (Sug'urta qo'mitasi)",
+    "chief_accountant_short_name": "bosh buxgalter (Sug'urta qo'mitasi)",
+    "control_person_short_name": "ijro nazoratchisi (Sug'urta qo'mitasi)",
+}
+
 
 def build_context(claim, protocol_number: str) -> dict:
     from apps.committee.services import config_for

@@ -49,7 +49,8 @@ Har maydonning manbasi va «Tasdiqlandi» belgisi; to'xtatuvchi xatoda qo'mitaga
 
 ## 7. Bayonnoma
 Word shablondan bayonnoma, summalar so'z bilan, brauzerda ko'rish, Wordda tuzatilganini yuklash.
-1. **Bayonnoma** → **Bayonnoma loyihasi** → faylni Wordda oching.
+1. **Bayonnoma** → **Bayonnoma loyihasi** → faylni Wordda oching. Sozlamalarda (Mahsulotlar, Kompaniya, Qo'mita) bo'sh
+   qolgan qiymat bo'lsa, loyiha tayyorlanmaydi va qaysi biri ekani yoziladi.
 2. **Sizdan kerak:** haqiqiy shablon va 6 ta bayonnoma. Hozirgi matn SPEC asosida yozilgan namuna, uni rasmiy hujjatda
    ishlatmang. Solishtirish usuli README.md da (`check_protocol`).
 

@@ -1,7 +1,7 @@
 """Phases 7, 8 and 9: protocol, committee, payment, reports."""
 import hashlib
 import io
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -25,6 +25,7 @@ from apps.protocols.tasks import make_pdf
 from .helpers import (
     LOAN,
     D,
+    accept_documents,
     approved,
     drain,
     fill_facts,
@@ -37,6 +38,24 @@ from .helpers import (
 )
 
 EXPECTED = Path(__file__).parent / "expected"
+
+
+def test_draft_is_refused_when_a_setting_would_leave_a_gap(world):
+    claim = accept_documents(world, make_claim(world))
+    fill_facts(world, claim)
+    set_committee(world)
+    with world.as_user(world.specialist):
+        Product.objects.update(rules_approved_date=None)
+        with pytest.raises(ValidationError, match="qoidalar tasdiqlangan sana"):
+            services.make_draft(claim)
+        Product.objects.update(rules_approved_date=date(2024, 1, 15))
+        assert services.make_draft(claim).text
+
+
+def test_facts_form_shows_saved_dates_the_local_way(world):
+    claim = fill_facts(world, accept_documents(world, make_claim(world)))
+    html = page(world.client(world.specialist).get(f"/claims/{claim.pk}/?tab=facts"))
+    assert 'value="01.03.2026"' in html and "2026-03-01" not in html
 
 
 def content(field):

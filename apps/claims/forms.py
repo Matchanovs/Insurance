@@ -1,3 +1,5 @@
+from datetime import date
+
 from django import forms
 
 from apps.accounts.models import Role, User
@@ -37,6 +39,8 @@ class FactsForm(TenantForm):
                                         widget=forms.Textarea(attrs={**css, "rows": 2}))
             else:
                 field = forms.CharField(required=False, max_length=300, widget=forms.TextInput(attrs=css))
+            if f.kind == "date" and initial:
+                initial = date.fromisoformat(initial)
             field.label, field.initial = f.label, initial
             self.fields[f.key] = field
             self.fields[f"ok_{f.key}"] = forms.BooleanField(

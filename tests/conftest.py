@@ -1,7 +1,10 @@
+from datetime import date
+
 import pytest
 from django.test import Client
 
 from apps.accounts.models import Role, User
+from apps.policies.models import Product
 from apps.tenants.context import tenant_context
 from apps.tenants.management.commands.bootstrap_tenant import create_tenant
 
@@ -33,6 +36,10 @@ class World:
     def __init__(self, name):
         slug = name.lower().replace(" ", "")
         self.tenant, self.admin = create_tenant(name, "Admin Adminov", f"{slug}.admin", PASSWORD, [Role.ADMIN])
+        self.tenant.address_cyrillic = "Тошкент ш., Намуна кўчаси, 1-уй"
+        self.tenant.save()
+        with tenant_context(self.tenant):
+            Product.objects.update(rules_approved_date=date(2024, 1, 15), offer_approved_date=date(2024, 2, 1))
         for attr, role in (("specialist", Role.SPECIALIST), ("secretary", Role.SECRETARY),
                            ("member", Role.COMMITTEE), ("finance", Role.FINANCE), ("viewer", Role.VIEWER)):
             setattr(self, attr, User.objects.create_user(

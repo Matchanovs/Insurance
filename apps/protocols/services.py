@@ -16,7 +16,7 @@ from apps.events.services import emit
 from apps.tenants.context import current
 
 from . import docx
-from .context import SAMPLE, build_context
+from .context import CONFIGURED, SAMPLE, build_context
 from .models import ProtocolDocument, ProtocolTemplate
 
 Kind = ProtocolDocument.Kind
@@ -72,8 +72,14 @@ def make_draft(claim) -> ProtocolDocument:
     template = active_template(claim)
     if template is None:
         raise ValidationError("Bu da'vo turi uchun bayonnoma shabloni yo'q. Administrator uni yuklashi kerak.")
+    source, context = _read(template.file), build_context(claim, draft_number())
+    used = docx.fields_used(source)
+    empty = [label for key, label in CONFIGURED.items() if key in used and not context[key]]
+    if empty:
+        raise ValidationError("Bayonnomada bo'sh joy qoladi. Administrator Sozlamalarda to'ldirishi kerak: "
+                              f"{', '.join(empty)}.")
     try:
-        data = docx.render(_read(template.file), build_context(claim, draft_number()))
+        data = docx.render(source, context)
     except docx.TemplateProblem as exc:
         raise ValidationError(str(exc)) from exc
     document = _save(claim, Kind.DRAFT, data, template)

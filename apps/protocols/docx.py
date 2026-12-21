@@ -47,6 +47,11 @@ def render(template: bytes, context: dict) -> bytes:
     return out.getvalue()
 
 
+def fields_used(template: bytes) -> set[str]:
+    return DocxTemplate(io.BytesIO(template)).get_undeclared_template_variables(
+        jinja_env=ImmutableSandboxedEnvironment(autoescape=True))
+
+
 def _blocks(container):
     for block in container.iter_inner_content():
         if isinstance(block, Table):
