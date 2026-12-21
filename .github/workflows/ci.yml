@@ -13,5 +13,5 @@ jobs:
           git -c http.extraheader="Authorization: Basic $auth" clone --quiet --depth 1 --branch "$GITHUB_REF_NAME" \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
       - run: docker compose --profile test build test
-      - run: docker compose --profile test run --rm --no-deps test ruff check .
+      - run: docker compose --profile test run --rm --no-deps test ruff check --no-cache .
       - run: docker compose --profile test run --rm test pytest -q -n auto --dist loadgroup -p no:cacheprovider
