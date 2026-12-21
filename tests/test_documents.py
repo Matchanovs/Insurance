@@ -108,7 +108,8 @@ def test_notice_about_several_people():
 
 
 def test_notice_in_cyrillic_and_russian():
-    text = ("«Намуна Банк» АТБ\n15.03.2026 й.\nҚарз олувчи: Каримов Алишер Ботирович\nКредит шартномаси рақами: КШ-77/12\n"
+    text = ("«Намуна Банк» АТБ\n15.03.2026 й.\nҚарз олувчи: Каримов Алишер Ботирович\n"
+            "Кредит шартномаси рақами: КШ-77/12\n"
             "Асосий қарз: 1 000,50\nФоиз: 0,50\nЖами: 1 001,00\n")
     b, = bank_notice(text)["borrowers"]
     assert (b["full_name"], b["loan_contract_number"], b["principal"], b["total"]) == (

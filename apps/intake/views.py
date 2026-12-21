@@ -22,7 +22,8 @@ specialist = role_required(Role.SPECIALIST)
 @specialist
 def inbox(request):
     status = request.GET.get("status", "new")
-    items = IntakeItem.objects.select_related("linked_claim", "matched_policy").annotate(files=Count("documents"))
+    items = IntakeItem.objects.select_related("linked_claim", "matched_policy").annotate(
+        files=Count("documents")).order_by("-received_at")
     if status in IntakeItem.Status.values:
         items = items.filter(status=status)
     counts = dict(IntakeItem.objects.values_list("status").annotate(n=Count("id")).order_by())

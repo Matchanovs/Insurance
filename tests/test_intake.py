@@ -22,7 +22,10 @@ IMAP, SMTP = int(os.environ.get("GREENMAIL_IMAP", 3143)), int(os.environ.get("GR
 pytestmark = pytest.mark.xdist_group("mail")
 
 
-def letter(subject="Ma'lumotnoma", files=(("xat.pdf", fake("bank_notice.pdf")),), text="Ilovada xat.", **headers):
+NOTICE = (("xat.pdf", fake("bank_notice.pdf")),)
+
+
+def letter(subject="Ma'lumotnoma", files=NOTICE, text="Ilovada xat.", **headers):
     m = EmailMessage()
     m["From"], m["To"], m["Subject"] = "claims@namunabank.test", "bank@example.test", subject
     m["Message-ID"] = headers.get("message_id", f"<{uuid.uuid4()}@namunabank.test>")

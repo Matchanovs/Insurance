@@ -9,7 +9,7 @@ import jinja2
 from docx import Document as Docx
 from docx.table import Table
 from docxtpl import DocxTemplate
-from jinja2.sandbox import SandboxedEnvironment
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 MAX_UNPACKED = 100 * 1024 * 1024
 
@@ -34,7 +34,7 @@ def check_docx(data: bytes):
 
 def render(template: bytes, context: dict) -> bytes:
     """Fill a template. Templates are uploaded by people, so expressions run in Jinja's sandbox."""
-    env = SandboxedEnvironment(autoescape=True, undefined=jinja2.StrictUndefined)
+    env = ImmutableSandboxedEnvironment(autoescape=True, undefined=jinja2.StrictUndefined)
     doc = DocxTemplate(io.BytesIO(template))
     try:
         doc.render(context, jinja_env=env)

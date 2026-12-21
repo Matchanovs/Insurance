@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import json
 
@@ -131,7 +132,7 @@ def make_rejection(claim) -> ProtocolDocument:
 def check_template(data: bytes):
     """A template that would fail for a real claim is refused on upload."""
     docx.check_docx(data)
-    text = docx.to_text(docx.render(data, SAMPLE))
+    text = docx.to_text(docx.render(data, copy.deepcopy(SAMPLE)))
     if not text:
         raise docx.TemplateProblem("Shablon bo'sh.")
     if "{{" in text or "{%" in text:

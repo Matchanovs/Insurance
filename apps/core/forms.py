@@ -29,10 +29,14 @@ class StyledMixin:
             else:
                 css = "form-control"
             w.attrs["class"] = f"{w.attrs.get('class', '')} {css}".strip()
-            if self.is_bound and self.errors and self.fields and field in self.fields.values():
-                name = next(k for k, v in self.fields.items() if v is field)
-                if name in self.errors:
-                    w.attrs["class"] += " is-invalid"
+
+    def full_clean(self):
+        # not in __init__: subclasses still add fields there
+        super().full_clean()
+        for name in self._errors or ():
+            if name in self.fields:
+                attrs = self.fields[name].widget.attrs
+                attrs["class"] = f"{attrs.get('class', '')} is-invalid".strip()
 
     @staticmethod
     def _scope(field):

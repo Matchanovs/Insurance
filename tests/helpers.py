@@ -1,5 +1,5 @@
 """Builders shared by the phase tests. They call the same services as the web pages."""
-from datetime import date, time
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -28,7 +28,7 @@ FACTS = {
     "policy_number": "NM 0010001", "period_start": date(2025, 6, 10), "period_end": date(2026, 6, 9),
     "sum_insured": D("5000000.00"), "premium": D("25000.50"), "premium_paid_date": date(2025, 6, 10),
     "beneficiary_name": "«Намуна Банк» АТБ", "notice_bank_name": "«Namuna Bank» ATB",
-    "bank_notice_date": date(2026, 3, 15), "protocol_date": date(2026, 4, 2), "meeting_time": time(15, 0),
+    "bank_notice_date": date(2026, 3, 15), "protocol_date": date(2026, 4, 2), "meeting_time": "15:00",
     "tmek_office": "Намуна туманлараро ТМЭК", "tmek_number": "77", "tmek_date": date(2026, 3, 1),
     "disability_group": "I",
 }
@@ -154,5 +154,6 @@ def approved(world, **options):
 
 
 def page(response, status=200):
+    __tracebackhide__ = True
     assert response.status_code == status, (response.status_code, response.get("Location"))
     return response.content.decode()

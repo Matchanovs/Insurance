@@ -22,6 +22,8 @@ class ProductForm(TenantModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if not self.instance._state.adding:  # the code connects the product to its checklists and templates
+            self.fields["code"].disabled = True
         for key, label in CLAUSE_LABELS.items():
             self.fields[f"clause_{key}"] = forms.CharField(
                 label=label, max_length=100, initial=self.instance.clauses.get(key, DEFAULT_CLAUSES[key]),

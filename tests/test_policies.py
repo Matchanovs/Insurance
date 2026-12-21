@@ -58,13 +58,13 @@ def test_second_import_updates_by_policy_number(world, django_capture_on_commit_
 
 
 def test_bad_rows_are_listed_and_good_rows_are_saved(world, django_capture_on_commit_callbacks):
-    csv = ("Polis raqami;F.I.Sh.;Davr boshi;Davr oxiri;Sug'urta puli\n"
-           "A-1;Aliyev Vali;01.01.2026;31.12.2026;1 000 000,55\n"
-           "A-2;;01.01.2026;31.12.2026;100\n"
-           "A-3;Aliyev Gani;31.02.2026;31.12.2026;100\n"
-           "A-4;Aliyev Sami;01.01.2026;31.12.2026;yuz ming\n"
-           "A-5;Aliyev Olim;01.01.2027;31.12.2026;100\n"
-           "A-1;Aliyev Takror;01.01.2026;31.12.2026;100\n").encode()
+    csv = (b"Polis raqami;F.I.Sh.;Davr boshi;Davr oxiri;Sug'urta puli\n"
+           b"A-1;Aliyev Vali;01.01.2026;31.12.2026;1 000 000,55\n"
+           b"A-2;;01.01.2026;31.12.2026;100\n"
+           b"A-3;Aliyev Gani;31.02.2026;31.12.2026;100\n"
+           b"A-4;Aliyev Sami;01.01.2026;31.12.2026;yuz ming\n"
+           b"A-5;Aliyev Olim;01.01.2027;31.12.2026;100\n"
+           b"A-1;Aliyev Takror;01.01.2026;31.12.2026;100\n")
     run_import(world, django_capture_on_commit_callbacks, "p.csv", csv)
     with world.as_system():
         report = PolicyImport.objects.get().report

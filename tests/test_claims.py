@@ -177,7 +177,14 @@ def test_only_the_assigned_specialist_edits(world):
         services.save_facts(claim, {"cause_text": "y"}, set())
     with world.as_user(world.specialist), pytest.raises(ValidationError):
         services.assign(claim, world.finance)
-    page(world.client(other).get(f"/claims/{claim.pk}/?tab=facts"))
+    client = world.client(other)
+    page(client.get(f"/claims/{claim.pk}/?tab=facts"))
+    assert client.post(f"/claims/{claim.pk}/assign/", {"user": world.specialist.pk}).status_code == 302
+    claim.refresh_from_db()
+    assert claim.assigned_to == world.specialist
+    client.post(f"/claims/{claim.pk}/assign/", {"user": world.finance.pk})
+    claim.refresh_from_db()
+    assert claim.assigned_to == world.specialist
 
 
 @pytest.mark.parametrize("tab", ["documents", "facts", "checks", "protocol", "committee", "history"])
