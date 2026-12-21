@@ -246,3 +246,17 @@ def test_outbox_retries_and_runs_once(world, django_capture_on_commit_callbacks)
         OutboxEvent.objects.update(available_at=event.created_at)
     assert services.process_one() and not services.process_one()
     assert len(calls) == 2
+
+
+def test_health_check_works_with_server_settings():
+    """The container asks itself by address, while ALLOWED_HOSTS only names the public site."""
+    import os
+    import subprocess
+    import sys
+
+    code = ("import django; django.setup(); from django.conf import settings; from django.test import RequestFactory;"
+            "print(settings.DEBUG, RequestFactory(HTTP_HOST='127.0.0.1:8000').get('/healthz').get_host())")
+    env = {**os.environ, "DEBUG": "0", "ALLOWED_HOSTS": "claims.example.uz", "SECRET_KEY": "x" * 50,
+           "FIELD_ENCRYPTION_KEY": "x", "DJANGO_SETTINGS_MODULE": "config.settings"}
+    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30)  # noqa: S603
+    assert done.stdout.strip() == "False 127.0.0.1:8000", done.stderr[-500:]
