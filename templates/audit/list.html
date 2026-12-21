@@ -3,8 +3,8 @@
 <div class="col-md-3"><label class="form-label" for="a">Amal</label><select id="a" name="action" class="form-select"><option value="">Hammasi</option>{% for k, l in labels %}<option value="{{ k }}"{% if request.GET.action == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
 <div class="col-md-3"><label class="form-label" for="u">Kim</label><select id="u" name="actor" class="form-select"><option value="">Hammasi</option>{% for u in users %}<option value="{{ u.username }}"{% if request.GET.actor == u.username %} selected{% endif %}>{{ u.full_name }}</option>{% endfor %}</select></div>
 <div class="col-md-1"><label class="form-label" for="v">Kanal</label><select id="v" name="via" class="form-select"><option value="">—</option>{% for v in vias %}<option{% if request.GET.via == v %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div>
-<div class="col-md-2"><label class="form-label" for="f">Dan</label><input id="f" type="date" name="from" class="form-control" value="{{ request.GET.from }}"></div>
-<div class="col-md-2"><label class="form-label" for="t">Gacha</label><input id="t" type="date" name="to" class="form-control" value="{{ request.GET.to }}"></div>
+<div class="col-md-2"><label class="form-label" for="f">Dan</label><input id="f" data-date inputmode="numeric" maxlength="10" placeholder="kk.oo.yyyy" autocomplete="off" name="from" class="form-control" value="{{ request.GET.from }}"></div>
+<div class="col-md-2"><label class="form-label" for="t">Gacha</label><input id="t" data-date inputmode="numeric" maxlength="10" placeholder="kk.oo.yyyy" autocomplete="off" name="to" class="form-control" value="{{ request.GET.to }}"></div>
 <div class="col-md-1"><button class="btn btn-primary">Saralash</button></div></form>
 <div class="panel scroll"><table class="table"><thead><tr><th>Vaqt</th><th>Kim</th><th>Kanal</th><th>Amal</th><th>Obyekt</th><th>O'zgarish</th><th>IP</th></tr></thead><tbody>
 {% for e in page %}<tr><td class="text-nowrap">{{ e.at|date:"d.m.Y H:i:s" }}</td><td>{{ e.actor.full_name|default:"Tizim" }}</td><td>{{ e.via }}</td><td>{{ e.title }}</td>

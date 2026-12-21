@@ -1,7 +1,7 @@
 from django import forms
 
 from apps.accounts.models import Role, User
-from apps.core.forms import MoneyField, TenantForm, TenantModelForm
+from apps.core.forms import DATE_FORMATS, MoneyField, TenantForm, TenantModelForm, date_input
 
 from .fields import fields_for
 from .models import LoanDebt, Note, Party
@@ -19,8 +19,7 @@ class FactsForm(TenantForm):
             initial = fact.value if fact else ""
             css = {"class": "form-control"}
             if f.kind == "date":
-                field = forms.DateField(required=False, input_formats=["%Y-%m-%d", "%d.%m.%Y"],
-                                        widget=forms.DateInput(format="%Y-%m-%d", attrs={**css, "type": "date"}))
+                field = forms.DateField(required=False, input_formats=DATE_FORMATS, widget=date_input(**css))
             elif f.kind == "money":
                 from decimal import Decimal
 
@@ -31,7 +30,7 @@ class FactsForm(TenantForm):
                                           widget=forms.Select(attrs={"class": "form-select"}))
             elif f.kind == "time":
                 field = forms.RegexField(r"^([01]\d|2[0-3]):[0-5]\d$", required=False,
-                                         widget=forms.TimeInput(attrs={**css, "type": "time"}),
+                                         widget=forms.TextInput(attrs={**css, "placeholder": "15:00", "maxlength": 5}),
                                          error_messages={"invalid": "Vaqtni SS:DD shaklida yozing."})
             elif f.kind == "long":
                 field = forms.CharField(required=False, max_length=1000,

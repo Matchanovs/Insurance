@@ -139,8 +139,12 @@ def _tab_committee(request, claim, ctx):
 
 
 def _tab_history(request, claim, ctx):
-    ctx["timeline"] = AuditLog.objects.filter(claim_id=claim.pk).exclude(action="checks.run").select_related(
-        "actor")[:200]
+    ctx["timeline"] = list(AuditLog.objects.filter(claim_id=claim.pk).exclude(action="checks.run").select_related(
+        "actor")[:200])
+    labels = dict(Status.choices)
+    for entry in ctx["timeline"]:
+        status = (entry.after or {}).get("status", "")
+        entry.status_label = labels.get(status, status)
     ctx["notes"] = claim.notes.select_related("created_by")
     ctx["note_form"] = NoteForm()
     ctx["outgoing"] = claim.outgoing_messages.order_by("-created_at")[:20]

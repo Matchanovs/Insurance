@@ -3,6 +3,7 @@
 set -e
 
 # Local use only: create secrets once and keep them in a volume. In production they must come from .env.
+# config/settings.py reads the file, so commands started with "docker compose exec" find it too.
 if [ "$DEBUG" = "1" ] && [ -z "$SECRET_KEY" ]; then
   if [ ! -f /secrets/dev.env ]; then
     python - > /secrets/dev.env.tmp <<'PY'
@@ -12,7 +13,6 @@ print(f"SECRET_KEY={secrets.token_urlsafe(50)}\nFIELD_ENCRYPTION_KEY={Fernet.gen
 PY
     mv /secrets/dev.env.tmp /secrets/dev.env
   fi
-  set -a; . /secrets/dev.env; set +a
 fi
 
 case "$1" in

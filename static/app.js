@@ -21,3 +21,9 @@ document.querySelectorAll(".drop").forEach((zone) => {
 });
 const waiting = document.querySelector("[data-refresh]");
 if (waiting) setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) location.reload(); }, 1000 * Number(waiting.dataset.refresh));
+document.addEventListener("input", (e) => {  // 01032026 -> 01.03.2026 while typing
+  const i = e.target;
+  if (!i.matches("[data-date]") || e.inputType !== "insertText" || i.selectionStart !== i.value.length) return;
+  i.value = i.value.replace(/\.\.$/, ".");  // the person typed the dot too
+  if (/^\d{2}$|^\d{2}\.\d{2}$/.test(i.value)) i.value += ".";
+});

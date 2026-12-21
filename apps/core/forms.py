@@ -5,8 +5,16 @@ from apps.tenants.managers import TenantManager
 DATE_FORMATS = ["%Y-%m-%d", "%d.%m.%Y", "%d/%m/%Y"]
 
 
+def date_input(**attrs):
+    """Always DD.MM.YYYY. The browser's own date field follows the browser's language, so on an English computer
+    1 March would be shown as 03/01/2026."""
+    return forms.DateInput(format="%d.%m.%Y", attrs={
+        **attrs, "placeholder": "kk.oo.yyyy", "inputmode": "numeric", "maxlength": 10, "autocomplete": "off",
+        "data-date": ""})
+
+
 class StyledMixin:
-    """Bootstrap classes, native date pickers, and choices limited to the current tenant."""
+    """Bootstrap classes, one date format, and choices limited to the current tenant."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -16,7 +24,7 @@ class StyledMixin:
             w = field.widget
             if isinstance(field, forms.DateField) and not isinstance(w, forms.HiddenInput):
                 field.input_formats = DATE_FORMATS
-                field.widget = w = forms.DateInput(format="%Y-%m-%d", attrs={**w.attrs, "type": "date"})
+                field.widget = w = date_input(**w.attrs)
                 w.is_required = field.required
             if isinstance(w, (forms.CheckboxSelectMultiple, forms.RadioSelect)):
                 continue

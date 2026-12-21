@@ -26,6 +26,11 @@ def env_list(name, default=""):
 
 
 DEBUG = env_bool("DEBUG")
+LOCAL_SECRETS = Path("/secrets/dev.env")  # made by docker/entrypoint.sh on a local computer, never on a server
+if DEBUG and not os.environ.get("SECRET_KEY") and LOCAL_SECRETS.exists():
+    for line in LOCAL_SECRETS.read_text().splitlines():
+        name, value = line.split("=", 1)
+        os.environ[name] = os.environ.get(name) or value
 SECRET_KEY = env("SECRET_KEY")
 FIELD_ENCRYPTION_KEYS = env_list("FIELD_ENCRYPTION_KEY")  # first key encrypts, all keys decrypt (rotation)
 if not FIELD_ENCRYPTION_KEYS:

@@ -151,7 +151,7 @@ def test_recognition_offers_unconfirmed_values(world, django_capture_on_commit_c
         claim.refresh_from_db()
         assert claim.payout_amount == D("2024124.19")
     html = page(world.client(world.specialist).get(f"/claims/{claim.pk}/?tab=facts"))
-    assert "OCR, tekshiring" in html and "farq 0,04" in html
+    assert ">tekshiring<" in html and "farq 0,04" in html
 
 
 def test_unreadable_file_does_not_break_the_claim(world):
