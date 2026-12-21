@@ -4,7 +4,7 @@ FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 python3-venv ca-certificates \
       tesseract-ocr tesseract-ocr-uzb tesseract-ocr-uzb-cyrl tesseract-ocr-rus tesseract-ocr-eng \
-      libreoffice-writer-nogui fonts-liberation fonts-dejavu-core postgresql-client-16 gpg \
+      libreoffice-writer-nogui fonts-liberation fonts-dejavu-core postgresql-client-16 gpg gpg-agent \
  && rm -rf /var/lib/apt/lists/* && python3 -m venv /venv
 ENV PATH=/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OMP_THREAD_LIMIT=1
 WORKDIR /app
