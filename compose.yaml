@@ -64,7 +64,7 @@ services:
     <<: *app
     profiles: [test]
     command: ["pytest", "-q", "-p", "no:cacheprovider"]
-    environment: { <<: *env, SECRET_KEY: test, GREENMAIL_HOST: mail }
+    environment: { <<: *env, SECRET_KEY: test, POSTGRES_HOST: db, GREENMAIL_HOST: mail }
     depends_on: { db: { condition: service_healthy }, redis: { condition: service_healthy }, mail: { condition: service_started } }
   mail:
     image: greenmail/standalone:2.1.3
