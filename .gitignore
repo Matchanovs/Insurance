@@ -18,3 +18,5 @@ node_modules/
 # Other local folders
 venv/
 data/
+staticfiles/
+.ruff_cache/

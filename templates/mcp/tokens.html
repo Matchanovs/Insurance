@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block title %}API tokenlar{% endblock %}{% block content %}<div class="head"><h1>AI yordamchini ulash</h1></div><p class="muted">Token AI yordamchiga sizning nomingizdan, faqat sizning ruxsatlaringiz doirasida ishlash imkonini beradi. U ovoz bera olmaydi, to'lov kirita olmaydi va hech narsani o'chira olmaydi.</p>
+{% if raw %}<div class="alert alert-success"><b>Token yaratildi. U faqat hozir ko'rsatiladi:</b><br><code>{{ raw }}</code> <button type="button" class="btn btn-sm btn-outline-secondary" data-copy="{{ raw }}">Nusxalash</button><p class="mt-3 mb-1">Claude Desktop sozlamasi (<code>claude_desktop_config.json</code>):</p><pre class="mb-0">{
+  "mcpServers": {
+    "claimsos": {
+      "command": "python",
+      "args": ["-m", "apps.mcp_server.stdio", "--url", "{{ site }}"],
+      "cwd": "C:\\Insurance",
+      "env": { "CLAIMSOS_TOKEN": "{{ raw }}", "PYTHONPATH": "C:\\Insurance" }
+    }
+  }
+}</pre></div>{% endif %}
+<form method="post" class="panel" style="max-width:640px">{% csrf_token %}<h2>Yangi token</h2>{% form_fields form %}<button class="btn btn-primary">Yaratish</button></form>
+<div class="panel scroll"><h2>Tokenlaringiz</h2><table class="table"><thead><tr><th>Nomi</th><th>Boshi</th><th>Ruxsat</th><th>Muddati</th><th>Oxirgi marta</th><th></th></tr></thead><tbody>{% for t in tokens %}<tr><td>{{ t.name }}</td><td><code>{{ t.prefix }}…</code></td><td>{{ t.scopes|join:", " }}</td><td>{{ t.expires_at|date }}</td><td>{{ t.last_used_at|date:"d.m.Y H:i"|default:"—" }}</td><td class="text-end">{% if t.revoked_at %}<span class="tag">Bekor qilingan</span>{% else %}<form method="post" action="{% url 'mcp:revoke' t.pk %}" data-confirm="Token bekor qilinsinmi?">{% csrf_token %}<button class="btn btn-sm btn-outline-danger">Bekor qilish</button></form>{% endif %}</td></tr>{% empty %}<tr><td colspan="6" class="empty">Token yo'q.</td></tr>{% endfor %}</tbody></table></div>{% endblock %}

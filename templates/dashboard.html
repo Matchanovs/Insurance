@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Bosh sahifa{% endblock %}{% block content %}
+<div class="head"><h1>Bosh sahifa</h1></div>
+<div class="stats">{% for s, label, n in stats.statuses %}<a class="stat"{% if "viewer" not in user.roles or user.roles|length > 1 %} href="{% url 'claims:list' %}?status={{ s }}"{% endif %}><b>{{ n }}</b><span>{{ label }}</span></a>{% endfor %}
+<div class="stat{% if stats.overdue %} bad{% endif %}"><b>{{ stats.overdue }}</b><span>Muddati o'tgan</span></div></div>
+{% if "specialist" in user.roles %}<div class="panel"><h2>Mening da'volarim</h2>{% include "_claims_table.html" with claims=mine none="Sizga biriktirilgan ochiq da'vo yo'q." %}</div>{% endif %}
+<div class="row g-3"><div class="col-lg-5"><div class="panel h-100"><h2>Bosqichlarda o'rtacha vaqt</h2><table class="table"><tbody>{% for label, days in stats.stages %}<tr><td>{{ label }}</td><td class="num">{{ days|floatformat:1 }} kun</td></tr>{% empty %}<tr><td class="empty">Hali ma'lumot yo'q.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="col-lg-7"><div class="panel h-100">{% include "finance/_months.html" %}</div></div></div>{% endblock %}

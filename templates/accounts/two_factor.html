@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block title %}Ikki bosqichli kirish{% endblock %}{% block body %}<div class="auth"><form method="post" class="panel">{% csrf_token %}
+<h1 class="mb-2">Ikki bosqichli kirish</h1>
+{% if qr %}<p>Telefoningizdagi Google Authenticator yoki shunga o'xshash ilovada QR kodni skanerlang, so'ng ilova ko'rsatgan kodni kiriting.</p>
+<img alt="QR kod" class="d-block mx-auto" width="230" src="data:image/svg+xml;base64,{{ qr }}"><p class="small-text muted">Skanerlab bo'lmasa, kalitni qo'lda kiriting: <code>{{ secret }}</code></p>
+{% else %}<p>Authenticator ilovasidagi 6 xonali kodni kiriting.</p>{% endif %}
+{% form_fields form %}<button class="btn btn-primary w-100">Tasdiqlash</button></form></div>{% endblock %}

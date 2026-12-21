@@ -1,0 +1,27 @@
+#!/bin/sh
+# Starts one role of the application: web, worker, beat or bot. Anything else runs as a command.
+set -e
+
+# Local use only: create secrets once and keep them in a volume. In production they must come from .env.
+if [ "$DEBUG" = "1" ] && [ -z "$SECRET_KEY" ]; then
+  if [ ! -f /secrets/dev.env ]; then
+    python - > /secrets/dev.env.tmp <<'PY'
+import secrets
+from cryptography.fernet import Fernet
+print(f"SECRET_KEY={secrets.token_urlsafe(50)}\nFIELD_ENCRYPTION_KEY={Fernet.generate_key().decode()}")
+PY
+    mv /secrets/dev.env.tmp /secrets/dev.env
+  fi
+  set -a; . /secrets/dev.env; set +a
+fi
+
+case "$1" in
+  web)
+    python manage.py migrate --noinput
+    if [ "$DEBUG" = "1" ]; then exec python manage.py runserver 0.0.0.0:8000; fi
+    exec gunicorn config.wsgi --bind 0.0.0.0:8000 --workers "${WEB_WORKERS:-3}" --timeout 60 --access-logfile - ;;
+  worker) exec celery -A config worker --loglevel INFO --concurrency "${WORKER_CONCURRENCY:-2}" ;;
+  beat) exec celery -A config beat --loglevel INFO --schedule /tmp/celerybeat ;;
+  bot) exec python manage.py run_bots ;;
+  *) exec "$@" ;;
+esac

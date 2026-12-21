@@ -1,0 +1,8 @@
+{% if form.non_field_errors %}<div class="alert alert-danger py-2">{% for e in form.non_field_errors %}{{ e }} {% endfor %}</div>{% endif %}
+{% for f in form.hidden_fields %}{{ f }}{% endfor %}
+<div class="row">{% for f in form.visible_fields %}<div class="col-md-{{ col }} mb-3">
+{% if f.widget_type == "checkbox" %}<div class="form-check">{{ f }} <label class="form-check-label" for="{{ f.id_for_label }}">{{ f.label }}</label></div>
+{% elif f.widget_type == "checkboxselectmultiple" %}<div class="form-label">{{ f.label }}</div>{% for c in f %}<div class="form-check"><input class="form-check-input" type="checkbox" name="{{ f.html_name }}" value="{{ c.data.value }}" id="{{ c.id_for_label }}"{% if c.data.selected %} checked{% endif %}> <label class="form-check-label" for="{{ c.id_for_label }}">{{ c.choice_label }}</label></div>{% endfor %}
+{% else %}<label class="form-label" for="{{ f.id_for_label }}">{{ f.label }}{% if f.field.required %} <span class="text-danger" title="Majburiy">*</span>{% endif %}</label>{{ f }}{% endif %}
+{% if f.help_text %}<div class="form-text">{{ f.help_text|safe }}</div>{% endif %}
+{% for e in f.errors %}<div class="text-danger small-text">{{ e }}</div>{% endfor %}</div>{% endfor %}</div>

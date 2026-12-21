@@ -1,0 +1,2 @@
+{% extends "base.html" %}{% block title %}{{ title }}{% endblock %}{% block content %}<div class="head"><h1>{{ title }}</h1></div>{% if help %}<p class="muted">{{ help }}</p>{% endif %}
+<form method="post" class="panel" style="max-width:720px">{% csrf_token %}{% form_fields form %}<button class="btn btn-primary">{{ button|default:"Saqlash" }}</button> <a class="btn btn-link" href="{% url 'configuration:index' %}">Bekor qilish</a></form>{% endblock %}

@@ -1,0 +1,18 @@
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.test_settings"
+testpaths = ["tests", "reference"]
+pythonpath = [".", "reference"]
+addopts = "--strict-markers"
+filterwarnings = ["ignore::DeprecationWarning", "ignore:No directory at:UserWarning"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["migrations", "reference"]
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "DJ", "S"]
+ignore = ["DJ001", "DJ008", "DJ012", "S101", "S308"]
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106", "S311"]
+"samples/*" = ["E501"]
+"apps/protocols/amount_words.py" = ["I001"]

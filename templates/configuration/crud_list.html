@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block title %}{{ crud.title }}{% endblock %}{% block content %}<div class="head"><h1>{{ crud.title }}</h1>{% if add_url %}<a class="btn btn-primary" href="{{ add_url }}">{{ crud.add_label }}</a>{% endif %}</div>
+{% if crud.help %}<p class="muted">{{ crud.help }}</p>{% endif %}<div class="panel scroll"><table class="table"><thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>
+{% for url, cells in rows %}<tr>{% for c in cells %}<td>{% if forloop.first %}<a href="{{ url }}">{{ c }}</a>{% elif c is True %}<span class="tag good">Ha</span>{% elif c is False %}<span class="tag">Yo'q</span>{% else %}{{ c|default_if_none:"—" }}{% endif %}</td>{% endfor %}</tr>
+{% empty %}<tr><td class="empty" colspan="{{ headers|length }}">Hali qo'shilmagan.</td></tr>{% endfor %}</tbody></table></div>{% endblock %}

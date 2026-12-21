@@ -1,0 +1,3 @@
+{% extends "base.html" %}{% block title %}Yangi da'vo{% endblock %}{% block content %}<div class="head"><h1>Yangi da'vo</h1></div><p>Polis {{ policy.policy_number }}, {{ policy.insured_full_name }}</p>
+{% if existing %}<div class="alert alert-warning py-2">Bu polis bo'yicha da'vo bor: {% for c in existing %}<a href="{% url 'claims:detail' c.pk %}">{{ c.code }}</a> {% endfor %}</div>{% endif %}
+<form method="post" class="panel" style="max-width:640px">{% csrf_token %}{% form_fields form %}<button class="btn btn-primary">Da'vo ochish</button> <a class="btn btn-link" href="{% url 'policies:detail' policy.pk %}">Bekor qilish</a></form>{% endblock %}
