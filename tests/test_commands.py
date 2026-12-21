@@ -69,3 +69,14 @@ def test_protocol_comparison_names_missing_facts(real):
     Path(real / "facts.json").write_text(json.dumps(facts))
     with pytest.raises(CommandError, match="city"):
         call_command("check_protocol", str(real / "real.docx"), facts=str(real / "facts.json"))
+
+
+def test_background_tasks_can_be_queued():
+    """Celery refuses to queue a task whose soft limit is above its hard limit."""
+    from config.celery import app
+
+    app.loader.import_default_modules()
+    ours = [t for name, t in app.tasks.items() if name.startswith("apps.")]
+    assert len(ours) > 4
+    for task in ours:
+        assert task.soft_time_limit <= task.time_limit, task.name

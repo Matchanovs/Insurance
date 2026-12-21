@@ -11,7 +11,7 @@ from .models import ProtocolDocument
 log = logging.getLogger(__name__)
 
 
-@shared_task(time_limit=200)
+@shared_task(time_limit=200, soft_time_limit=180)
 def make_pdf(document_id):
     document = ProtocolDocument.all_tenants.select_related("tenant").filter(pk=document_id).first()
     if document is None or document.pdf:
