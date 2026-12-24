@@ -1,0 +1,2 @@
+{% extends "base.html" %}{% block title %}Bildirishnomalar{% endblock %}{% block content %}<div class="head"><h1>Bildirishnomalar</h1></div><div class="panel">
+{% for n in items %}<div class="py-2 border-bottom">{% if not n.read_at %}<span class="tag info">Yangi</span> {% endif %}{% if n.url %}<a href="{{ n.url }}">{{ n.text }}</a>{% else %}{{ n.text }}{% endif %} <span class="muted small-text">{{ n.created_at|date:"d.m.Y H:i" }}</span></div>{% empty %}<div class="empty">Yangi bildirishnoma yo'q.</div>{% endfor %}</div>{% endblock %}

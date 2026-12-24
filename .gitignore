@@ -1,7 +1,22 @@
+# Secrets
+.env
+*.key
+
+# Real customer documents — never commit
+samples/private/
+
+# Runtime data
+media/
+backups/
+*.sqlite3
 __pycache__/
 *.pyc
+.pytest_cache/
 .venv/
+node_modules/
+
+# Other local folders
 venv/
 data/
-.env
-.pytest_cache/
+staticfiles/
+.ruff_cache/

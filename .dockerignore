@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+samples/private
+media
+backups
+staticfiles
+**/__pycache__
+.venv
+venv
+.pytest_cache
+.ruff_cache

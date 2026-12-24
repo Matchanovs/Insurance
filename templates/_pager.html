@@ -1,0 +1,2 @@
+{% if page.paginator.num_pages > 1 %}<nav class="d-flex justify-content-between align-items-center mt-3 small-text"><span class="muted">Jami {{ page.paginator.count }}</span>
+<span>{% if page.has_previous %}<a class="btn btn-sm btn-outline-secondary" href="{% query page=page.previous_page_number %}">Oldingi</a>{% endif %} {{ page.number }} / {{ page.paginator.num_pages }} {% if page.has_next %}<a class="btn btn-sm btn-outline-secondary" href="{% query page=page.next_page_number %}">Keyingi</a>{% endif %}</span></nav>{% endif %}

@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Kirish{% endblock %}{% block body %}<div class="auth"><form method="post" class="panel">{% csrf_token %}
+<h1 class="mb-1">ClaimsOS</h1><p class="muted">Sug'urta da'volari platformasi</p>
+{% if locked %}<div class="alert alert-danger py-2">{{ locked }}</div>{% endif %}
+{% for e in form.non_field_errors %}<div class="alert alert-danger py-2">{{ e }}</div>{% endfor %}
+<div class="mb-3"><label class="form-label" for="id_username">Login</label><input class="form-control" id="id_username" name="username" autocomplete="username" autofocus required value="{{ form.username.value|default:'' }}"></div>
+<div class="mb-3"><label class="form-label" for="id_password">Parol</label><input class="form-control" id="id_password" type="password" name="password" autocomplete="current-password" required></div>
+<input type="hidden" name="next" value="{{ next }}"><button class="btn btn-primary w-100">Kirish</button></form></div>{% endblock %}

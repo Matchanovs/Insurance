@@ -1,0 +1,3 @@
+{% extends "base.html" %}{% block title %}Polislarni yuklash{% endblock %}{% block content %}<div class="head"><h1>Polislarni yuklash</h1></div>
+<form method="post" enctype="multipart/form-data" class="panel" style="max-width:640px">{% csrf_token %}{% form_fields form %}<button class="btn btn-primary">Davom etish</button><p class="muted small-text mt-2 mb-0">Mavjud polislar polis raqami bo'yicha yangilanadi, o'chirilmaydi.</p></form>
+{% if jobs %}<div class="panel scroll"><h2>Oldingi yuklashlar</h2><table class="table"><tbody>{% for j in jobs %}<tr><td><a href="{% url 'policies:import' j.pk %}">{{ j.filename }}</a></td><td>{{ j.created_at|date:"d.m.Y H:i" }}</td><td>{{ j.get_status_display }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}{% endblock %}
