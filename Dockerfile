@@ -6,6 +6,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       tesseract-ocr tesseract-ocr-uzb tesseract-ocr-uzb-cyrl tesseract-ocr-rus tesseract-ocr-eng \
       libreoffice-writer-nogui fonts-liberation fonts-dejavu-core postgresql-client-16 gpg gpg-agent \
  && rm -rf /var/lib/apt/lists/* && python3 -m venv /venv
+# Only for the online demo (docker/demo.sh): the database and Redis run inside the same container.
+ARG DEMO=0
+RUN if [ "$DEMO" = "1" ]; then apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-16 redis-server && rm -rf /var/lib/apt/lists/*; fi
 ENV PATH=/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OMP_THREAD_LIMIT=1
 WORKDIR /app
 COPY requirements.txt requirements-dev.txt constraints.txt ./

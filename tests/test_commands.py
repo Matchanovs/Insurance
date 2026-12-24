@@ -40,6 +40,18 @@ def test_demo_is_refused_on_a_server(db, settings):
     assert not User.objects.exists()
 
 
+def test_demo_mode_seeds_once_with_the_chosen_password_and_warns(db, settings, capsys, client):
+    settings.DEBUG, settings.DEMO, settings.DEMO_PASSWORD = False, True, "tanlangan-parol-1"
+    call_command("seed_demo", if_missing=True)
+    call_command("seed_demo", if_missing=True)
+    assert User.objects.filter(username="demo.admin").count() == 1
+    assert "tanlangan-parol-1" not in capsys.readouterr().out
+    assert "Sinov muhiti" in client.get(reverse("login")).content.decode()
+    assert client.login(username="demo.kotib", password="tanlangan-parol-1")
+    settings.DEMO = False
+    assert "Sinov muhiti" not in client.get(reverse("login")).content.decode()
+
+
 @pytest.fixture
 def real(tmp_path):
     """Stands in for a signed protocol of the company."""

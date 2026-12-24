@@ -49,3 +49,4 @@ h1{font-size:1.45rem;font-weight:650;margin:0}h2{font-size:1.05rem;font-weight:6
 @media(max-width:1000px){.claim-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:800px){.shell{grid-template-columns:minmax(0,1fr)}.side{display:none;position:static;height:auto}.side.open{display:block}.menu-btn{display:inline-block;margin-right:auto}main{padding:1rem}.top{padding:.6rem 1rem;flex-wrap:wrap;gap:.4rem .9rem}.fact{grid-template-columns:minmax(0,1fr);gap:.3rem}}
 @media print{.side,.top,.no-print{display:none!important}.shell{display:block}main{padding:0}}
+.demo-bar{background:#fff3cd;color:#664d03;padding:.4rem 1rem;text-align:center;font-size:.875rem}

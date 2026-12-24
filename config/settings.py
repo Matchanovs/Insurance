@@ -36,6 +36,9 @@ FIELD_ENCRYPTION_KEYS = env_list("FIELD_ENCRYPTION_KEY")  # first key encrypts, 
 if not FIELD_ENCRYPTION_KEYS:
     raise ImproperlyConfigured("FIELD_ENCRYPTION_KEY is not set. Run: python scripts/make_env.py")
 SITE_URL = env("SITE_URL", "http://localhost:8000").rstrip("/")
+# A public demo with invented data (docker/demo.sh): allows seed_demo and shows a warning on every page.
+DEMO = env_bool("DEMO")
+DEMO_PASSWORD = env("DEMO_PASSWORD", " ").strip()
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost") + ["127.0.0.1"]  # the container's own health check
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
 
@@ -94,6 +97,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "apps.accounts.context.navigation",
+                "apps.core.context.demo",
             ],
             "builtins": ["apps.core.templatetags.ui"],
         },

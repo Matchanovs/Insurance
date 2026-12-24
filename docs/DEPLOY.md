@@ -149,3 +149,12 @@ cd /opt/claimsos && git pull && ./scripts/deploy.sh
 | Xatlar kelmayapti | Sozlamalar → Pochta qutilari → «Ulanishni tekshirish» |
 | Bot javob bermayapti | Sozlamalar → Telegram bot, keyin `logs bot` |
 | Parol unutildi | Boshqa administrator Foydalanuvchilar bo'limida almashtiradi |
+
+## Onlayn sinov (demo)
+
+Faqat o'ylab topilgan ma'lumotlar uchun. Haqiqiy da'volar uchun ishlatmang: zaxira nusxa yo'q, baza ham shu konteyner ichida.
+
+- Image `DEMO=1` build argumenti bilan yig'iladi, ishga tushirish buyrug'i: `bash /app/docker/demo.sh`.
+- Kerakli o'zgaruvchilar: `DEMO=1`, `DEMO_PASSWORD` (hamma demo foydalanuvchilar uchun parol). Disk `/data` ga ulanadi.
+- Railway'da qo'shimcha: `RAILWAY_RUN_UID=0` (disk root'ga tegishli; skript o'zi `app` foydalanuvchisiga o'tadi).
+- Hech kim ishlatmasa konteyner uxlashi mumkin; keyingi ochilishda taxminan 15 soniyada uyg'onadi.

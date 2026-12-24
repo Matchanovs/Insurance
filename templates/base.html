@@ -3,7 +3,7 @@
 <title>{% block title %}ClaimsOS{% endblock %} · ClaimsOS</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230f5c4d'/><path d='M9 17l5 5 9-12' stroke='white' stroke-width='3.5' fill='none'/></svg>">
 <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}"><link rel="stylesheet" href="{% static 'app.css' %}"></head>
-<body>{% block body %}
+<body>{% if demo %}<div class="demo-bar" role="note">Sinov muhiti: barcha ma'lumotlar o'ylab topilgan. Haqiqiy mijoz hujjatlarini yuklamang.</div>{% endif %}{% block body %}
 <div class="shell">
 <nav class="side" aria-label="Asosiy menyu"><a class="brand" href="{% url 'dashboard' %}">ClaimsOS</a><div class="tenant">{{ user.tenant.name }}</div>
 {% for title, links in menu %}<h2>{{ title }}</h2>{% for l in links %}<a class="item{% if l.active %} active{% endif %}" href="{{ l.url }}">{{ l.label }}</a>{% endfor %}{% endfor %}</nav>

@@ -43,17 +43,23 @@ def placeholder(text, n):
 
 
 class Command(BaseCommand):
-    help = "O'ylab topilgan ma'lumotlar bilan sinov kompaniyasini yaratadi (faqat mahalliy kompyuterda)"
+    help = "O'ylab topilgan ma'lumotlar bilan sinov kompaniyasini yaratadi (mahalliy kompyuterda yoki DEMO=1 muhitida)"
+
+    def add_arguments(self, parser):
+        parser.add_argument("--if-missing", action="store_true", help="kompaniya bor bo'lsa, hech narsa qilmaydi")
 
     def handle(self, **options):
-        if not settings.DEBUG:
+        if not (settings.DEBUG or settings.DEMO):
             raise CommandError("Bu buyruq serverda ishlamaydi (DEBUG=0).")
         if Tenant.objects.filter(name=COMPANY).exists() or User.objects.filter(username="demo.admin").exists():
+            if options["if_missing"]:
+                return
             raise CommandError("Sinov kompaniyasi allaqachon bor.")
-        password = f"demo-{secrets.token_hex(5)}"
+        password = settings.DEMO_PASSWORD or f"demo-{secrets.token_hex(5)}"
         with transaction.atomic():
             Demo(password).build()
-        self.stdout.write(self.style.SUCCESS(f"Tayyor: {COMPANY}. Hamma uchun bitta parol: {password}"))
+        shown = "DEMO_PASSWORD dagi" if settings.DEMO_PASSWORD else password  # never put a chosen password in logs
+        self.stdout.write(self.style.SUCCESS(f"Tayyor: {COMPANY}. Hamma uchun bitta parol: {shown}"))
         self.stdout.write("  demo.admin (administrator)")
         for _, login, name, *_, roles in STAFF:
             self.stdout.write(f"  demo.{login} ({name}: {', '.join(Role(r).label for r in roles)})")
