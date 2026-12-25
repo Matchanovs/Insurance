@@ -35,9 +35,13 @@ class Product:
     notes: dict[str, str] = field(default_factory=dict)
     channels: tuple[str, ...] = ("email", "telegram")   # where this checklist is offered
     application_template: str | None = None   # file name in TEMPLATES_DIR sent to claimants
+    menu_names: dict[str, str] = field(default_factory=dict)   # button text in the bot's menu, if not `names`
 
     def name(self, lang: str) -> str:
         return self.names.get(lang) or self.names.get("en") or self.id
+
+    def menu_name(self, lang: str) -> str:
+        return self.menu_names.get(lang) or self.menu_names.get("en") or self.name(lang)
 
     def document(self, doc_id: str) -> DocumentType | None:
         for d in self.documents:
@@ -91,6 +95,7 @@ def _load_one(path: Path) -> Product:
         notes=dict(raw.get("notes") or {}),
         channels=tuple(str(c) for c in (raw.get("channels") or ("email", "telegram"))),
         application_template=_safe_name(raw.get("application_template"), path),
+        menu_names=dict(raw.get("menu_names") or {}),
     )
 
 

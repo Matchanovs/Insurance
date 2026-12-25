@@ -57,7 +57,11 @@ FIELDS = [
           "@BotFather bergan token. Saqlangach bot shu token bilan qayta ishga tushadi."),
     Field("telegram_staff_chat_id", "telegram", "Xodimlar guruhi (chat ID)",
           help="Yangi arizalar haqida xabar shu chatga boradi. Masalan: -1001234567890. Bo'sh bo'lsa xabar yuborilmaydi."),
-    Field("telegram_product", "telegram", "Bot qabul qiladigan hujjatlar ro'yxati", "choice"),
+    Field("telegram_product", "telegram", "Bot qabul qiladigan hujjatlar ro'yxati", "choice",
+          "Menyu o'chiq bo'lsa bot shu ro'yxatdan foydalanadi."),
+    Field("telegram_menu", "telegram", "Bot menyusidagi sug'urta turlari",
+          help="Mijoz polis raqamidan oldin shu turlardan birini tanlaydi. Ro'yxat nomlari vergul bilan, "
+               "masalan: apex_claim,international. Ikkitadan kam bo'lsa menyu chiqmaydi."),
     Field("telegram_ref_prefix", "telegram", "Ariza raqami prefiksi",
           help="Yangi arizalar raqami shu bilan boshlanadi, masalan APX-20261217-1234. 2-6 ta lotin harfi yoki raqam."),
     Field("ai_provider", "ai", "AI xizmati", "choice"),
@@ -268,6 +272,10 @@ class AdminSettings:
             return "Chat ID raqam (masalan -1001234567890) yoki @kanal_nomi bo'lishi kerak"
         if f.key == "telegram_ref_prefix" and not PREFIX_RE.match(raw):
             return "Prefiks 2-6 ta lotin harfi yoki raqam bo'lsin"
+        if f.key == "telegram_menu" and raw:
+            unknown = [x.strip() for x in raw.split(",") if x.strip() and x.strip() not in self.svc.products]
+            if unknown:
+                return "Bunday hujjatlar ro'yxati yo'q: " + ", ".join(unknown)
         if f.key == "ai_api_key" and (len(raw) < 8 or len(raw) > 400 or any(c.isspace() for c in raw)):
             return "API kaliti noto'g'ri ko'rinishda"
         if f.key == "ai_model" and raw and not re.fullmatch(r"[A-Za-z0-9._:/@-]{1,120}", raw):

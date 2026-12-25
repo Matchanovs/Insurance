@@ -5,7 +5,8 @@ Flow (as in the company's earlier Apex Life bot):
   /start -> greeting in three languages, pick a language
   registration: full name (confirm) -> phone (share button or typed) ->
     resident of Uzbekistan? -> PINFL (residents) -> passport -> date of birth
-  main menu -> "File an insurance claim" -> policy number
+  main menu -> "File an insurance claim" -> insurance type (when TELEGRAM_MENU
+  lists two or more checklists) -> policy number
   one message lists every document group; the claimant sends all files at once,
   each is recognised and sorted into its group
   "Review and submit" -> summary (applicant, policy, files per group, what is
@@ -116,6 +117,9 @@ UI = {
     # ---- claim start ----
     "ask_product": {"uz": "Qaysi sug'urta turi bo'yicha ariza berasiz?", "ru": "По какому виду страхования вы подаёте заявление?",
                     "en": "Which insurance is your claim for?"},
+    "product_first": {"uz": "Hujjatlarni yuborishdan oldin sug'urta turini tanlang.",
+                      "ru": "Перед отправкой документов выберите вид страхования.",
+                      "en": "Please choose the type of insurance before sending documents."},
     "ask_policy": {"uz": "Sug'urta polisining seriyasi va raqamini kiriting.\n\nMasalan: <i>POL-12345678</i>",
                    "ru": "Введите серию и номер страхового полиса.\n\nНапример: <i>POL-12345678</i>",
                    "en": "Enter your insurance policy series and number.\n\nExample: <i>POL-12345678</i>"},
@@ -450,6 +454,22 @@ class TelegramFlow:
         offered = for_channel(self.svc.products, "telegram") or self.svc.products
         return next(iter(offered))
 
+    @property
+    def menu_products(self) -> list[str]:
+        """Checklists offered as buttons before the policy number (TELEGRAM_MENU).
+        Fewer than two known ones means no menu: the bot uses ``product_id``."""
+        ids = []
+        for pid in (self.svc.settings.telegram_menu or "").split(","):
+            pid = pid.strip()
+            if pid in self.svc.products and pid not in ids:
+                ids.append(pid)
+        return ids if len(ids) >= 2 else []
+
+    def ask_product(self, chat_id: str, lang: str) -> list[Out]:
+        self._set_step(chat_id, "product")
+        rows = [[(self.svc.products[pid].menu_name(lang), f"pr:{pid}")] for pid in self.menu_products]
+        return [Out(self.ui("ask_product", lang), rows + self._menu_button(lang))]
+
     # ---- start, language ----------------------------------------------------------
     def pick_lang(self) -> list[Out]:
         text = (f"<b>{esc(self.company)}</b>\n\n"
@@ -481,6 +501,8 @@ class TelegramFlow:
         _, pending = self._step(chat_id)
         if pending.get("step") == "policy":
             return self._ask(chat_id, "policy", lang)
+        if pending.get("step") == "product" and self.menu_products:
+            return self.ask_product(chat_id, lang)
         return self.menu(chat_id, hint)
 
     def _ask(self, chat_id: str, step: str, lang: str) -> list[Out]:
@@ -551,6 +573,8 @@ class TelegramFlow:
                                       registered_at=datetime.now().isoformat(timespec="seconds"))
             self._set_step(chat_id, None)
             return [Out(self.ui("registered", lang))] + self.menu(chat_id, hint)
+        if step == "product" and self.menu_products and self.registered(chat_id):
+            return self.ask_product(chat_id, lang)
         if step == "policy":
             policy = clean_policy(text)
             if not policy:
@@ -647,13 +671,30 @@ class TelegramFlow:
         if not self.registered(chat_id):
             return self._resume(chat_id, hint)
         lang = self.lang(chat_id, hint)
+        if self.menu_products:
+            return self.ask_product(chat_id, lang)
+        return self._open(chat_id, self.product_id, lang)
+
+    def choose_product(self, chat_id: str, pid: str, hint: str | None = None) -> list[Out]:
+        """A press on an insurance type in the menu: open a claim with that checklist."""
+        if self.store.tg_lang(chat_id) not in LANGS:
+            return self.pick_lang()
+        if not self.registered(chat_id):
+            return self._resume(chat_id, hint)
+        lang = self.lang(chat_id, hint)
+        if pid not in self.menu_products:
+            return self.new(chat_id, hint)
+        return self._open(chat_id, pid, lang)
+
+    def _open(self, chat_id: str, pid: str, lang: str) -> list[Out]:
         claim = self._current_claim(chat_id)
         if (claim is None or claim["policy_no"] or self.store.files(claim["id"])
-                or claim["product_id"] not in (None, self.product_id)):
+                or claim["product_id"] not in (None, pid)):
             prof = self.store.tg_profile(chat_id)
             claim = self.store.create_claim("telegram", chat_id, prof.get("full_name"), None,
                                             ref_prefix=self.svc.settings.telegram_ref_prefix or "APX")
-            self.svc.set_product(claim["id"], self.product_id)
+        if claim["product_id"] != pid:
+            self.svc.set_product(claim["id"], pid)
         self.store.tg_set(chat_id, claim["id"], {"step": "policy"})
         return [Out(self.ui("ask_policy", lang))]
 
@@ -717,6 +758,8 @@ class TelegramFlow:
         _, pending = self._step(chat_id)
         if pending.get("step") == "policy":
             return [Out(self.ui("policy_first", lang), reply_to=first)] + self._ask(chat_id, "policy", lang)
+        if pending.get("step") == "product" and self.menu_products:
+            return [Out(self.ui("product_first", lang), reply_to=first)] + self.ask_product(chat_id, lang)
         claim = self._current_claim(chat_id)
         if claim is None or not claim["policy_no"]:
             return [Out(self.ui("no_open_claim", lang), [[(UI["btn_claim"][lang], "m:claim")]], first)]
@@ -949,6 +992,8 @@ class TelegramFlow:
                     return self.pick_lang()
                 return {"menu": self.menu, "claim": self.claim_menu, "profile": self.profile,
                         "rereg": self.reregister}.get(rest, self.menu)(chat_id, hint)
+            if kind == "pr":
+                return self.choose_product(chat_id, rest, hint)
             if kind == "cont":
                 return self.continue_claim(chat_id, int(rest), hint)
             if kind == "sub":

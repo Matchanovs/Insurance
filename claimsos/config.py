@@ -67,7 +67,8 @@ class Settings:
     # Telegram
     telegram_token: str = ""
     telegram_staff_chat_id: str = ""
-    telegram_product: str = "apex_claim"   # the checklist the bot uses
+    telegram_product: str = "apex_claim"   # the checklist the bot uses when there is no menu
+    telegram_menu: str = ""                # products the bot offers in a menu, comma separated; empty = no menu
     telegram_ref_prefix: str = "APX"       # claim numbers look like APX-20261216-1234
 
     # Dashboard
@@ -147,6 +148,7 @@ def load_settings() -> Settings:
         telegram_token=e("TELEGRAM_BOT_TOKEN", ""),
         telegram_staff_chat_id=e("TELEGRAM_STAFF_CHAT_ID", ""),
         telegram_product=e("TELEGRAM_PRODUCT", "") or "apex_claim",
+        telegram_menu=e("TELEGRAM_MENU", "apex_claim,international"),
         telegram_ref_prefix=(e("TELEGRAM_REF_PREFIX", "") or "APX").strip().upper(),
         review_days=_int("REVIEW_DAYS", 10),
         tz_offset_hours=_int("TZ_OFFSET_HOURS", 5),

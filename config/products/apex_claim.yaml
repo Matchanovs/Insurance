@@ -10,6 +10,11 @@ names:
   uz: Tibbiy xarajatlarni qoplash
   ru: Возмещение медицинских расходов
   en: Medical expense reimbursement
+# Button text in the bot's insurance type menu (TELEGRAM_MENU).
+menu_names:
+  uz: Ixtiyoriy tibbiy sug'urta
+  ru: Добровольное медицинское страхование (ДМС)
+  en: Voluntary medical insurance
 # Only the Telegram bot uses this checklist; email keeps the other products.
 channels: [telegram]
 

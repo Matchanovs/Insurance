@@ -283,3 +283,68 @@ def test_old_claim_from_before_the_rebuild_is_not_reused(service):
     open_claim(flow, "40")
     claim = service.store.latest_claim_for("telegram", "40")
     assert claim["id"] != old["id"] and claim["product_id"] == "apex_claim"
+
+
+# ---------------------------------------------------------------- insurance type menu ----
+
+def test_menu_asks_insurance_type_before_policy(service):
+    service.settings.telegram_menu = "apex_claim,international"
+    flow = TelegramFlow(service)
+    register(flow, "m1")
+    outs = flow.callback("m1", None, "m:claim")
+    assert "sug'urta turi" in text(outs)
+    assert buttons(outs)[:2] == ["pr:apex_claim", "pr:international"]
+    assert "Ixtiyoriy tibbiy sug'urta" in [t for o in outs for row in o.buttons for t, _ in row]
+
+    # a typed message or a file before choosing shows the menu again
+    assert "pr:international" in buttons(flow.text("m1", None, "POL-12345678"))
+    outs = flow.files("m1", None, [Incoming("chek.pdf", make_pdf("Fiskal chek"), PDF, 9)])
+    assert "pr:international" in buttons(outs)
+    assert service.store.open_claim_for("telegram", "m1") is None
+
+    outs = flow.callback("m1", None, "pr:international")
+    assert "polis" in text(outs).lower()
+    flow.text("m1", None, "POL-12345678")
+    claim = service.store.open_claim_for("telegram", "m1")
+    assert claim["product_id"] == "international" and claim["policy_no"] == "POL-12345678"
+
+
+def test_menu_other_type_opens_a_fresh_claim(service):
+    service.settings.telegram_menu = "apex_claim,international"
+    flow = TelegramFlow(service)
+    register(flow, "m2")
+    flow.callback("m2", None, "m:claim")
+    flow.callback("m2", None, "pr:apex_claim")
+    first = service.store.open_claim_for("telegram", "m2")
+    flow.callback("m2", None, "new")
+    flow.callback("m2", None, "pr:international")
+    claim_id, _ = service.store.tg_get("m2")
+    assert claim_id is not None
+    # an empty unsent claim is reused, but its checklist follows the new choice
+    assert service.store.claim(claim_id)["product_id"] == "international"
+    assert first is not None
+
+
+def test_menu_ignores_unknown_type_and_is_off_with_one_product(service):
+    service.settings.telegram_menu = "apex_claim,international"
+    flow = TelegramFlow(service)
+    register(flow, "m3")
+    outs = flow.callback("m3", None, "pr:nope")
+    assert "pr:apex_claim" in buttons(outs)
+    service.settings.telegram_menu = "apex_claim,missing"
+    outs = flow.callback("m3", None, "m:claim")
+    assert not any(b.startswith("pr:") for b in buttons(outs))
+    assert "polis" in text(outs).lower()
+
+
+def test_menu_setting_is_checked_on_the_dashboard(service):
+    from claimsos.admin_settings import AdminSettings
+    from claimsos.secretbox import SecretBox
+    admin = AdminSettings(service, SecretBox(""))
+    base = {"telegram_ref_prefix": "APX", "telegram_product": service.settings.telegram_product,
+            "telegram_staff_chat_id": ""}
+    errors, _ = admin.save("telegram", {**base, "telegram_menu": "apex_claim,typo"})
+    assert errors and "typo" in errors[0]
+    errors, _ = admin.save("telegram", {**base, "telegram_menu": "apex_claim, international"})
+    assert errors == [] and service.settings.telegram_menu == "apex_claim, international"
+    assert TelegramFlow(service).menu_products == ["apex_claim", "international"]
